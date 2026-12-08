@@ -1,0 +1,10 @@
+# PlatformIO / editors
+.pio/
+.vscode/
+.idea/
+
+# Local factory-firmware backups (board-specific)
+backup/
+
+# OS cruft
+.DS_Store

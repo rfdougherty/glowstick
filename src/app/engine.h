@@ -1,5 +1,6 @@
 // The light engine: owns the LEDs. A render task (100 Hz, core 1) runs the current effect,
-// applies brightness, cross-fades every change, enforces the limits and writes the driver.
+// applies brightness, cross-fades every change, enforces the limits and writes the driver; with
+// flicker on it also rewrites the driver every 1 ms with the flicker gain applied.
 // Every function here is safe to call from any task.
 #pragma once
 #include <Arduino.h>
@@ -21,6 +22,10 @@ struct LightState {
   fx::Id effect = fx::Id::Solid;
   uint8_t speed = 50, intensity = 50;  // 0..100
   uint16_t durationMin = 30;           // Sunrise / Sunset
+  // Sinusoidal flicker over whatever is showing (see flicker.h). Never restored as on.
+  bool flicker = false;
+  float flickerHz = 40;     // flicker::kMinHz..kMaxHz
+  uint8_t flickerAmp = 50;  // Michelson contrast, percent
 };
 
 // Device configuration (persisted).
@@ -52,6 +57,9 @@ void apply(const ha::Command& c);
 // Low-level control: exact duties per LED (logical order, 0..1). Bypasses colour, effects and
 // brightness; still limited. Any colour/effect command leaves raw mode.
 void setRaw(const color::Chan& duty);
+
+// Flicker overlay: on/off, frequency (Hz, clamped) and amplitude (contrast %, 0..100).
+void setFlicker(bool on, float hz, uint8_t amplitude);
 
 Config config();
 void setConfig(const Config& c);

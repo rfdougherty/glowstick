@@ -4,6 +4,8 @@
 
 #include <cmath>
 
+#include "flicker.h"
+
 namespace {
 
 float finiteOr(float v, float dflt, float lo, float hi) { return std::isfinite(v) ? constrain(v, lo, hi) : dflt; }
@@ -28,7 +30,10 @@ engine::LightState loadLight() {
   s.speed = constrain(p.getUChar("spd", s.speed), 0, 100);
   s.intensity = constrain(p.getUChar("int", s.intensity), 0, 100);
   s.durationMin = constrain(p.getUShort("dur", s.durationMin), 1, 120);
+  s.flickerHz = flicker::clampHz(p.getFloat("fhz", s.flickerHz));
+  s.flickerAmp = constrain(p.getUChar("famp", s.flickerAmp), 0, 100);
   p.end();
+  s.flicker = false;  // flicker is never on at power-up: only when asked for
   if ((uint8_t)s.mode > (uint8_t)ha::ColorMode::ColorTemp) s.mode = ha::ColorMode::ColorTemp;
   // Ramps are one-shot: after a reboot, don't restart a half-finished sunrise/sunset.
   if (s.effect == fx::Id::Sunrise || s.effect == fx::Id::Sunset) s.effect = fx::Id::Solid;
@@ -48,6 +53,8 @@ void saveLight(const engine::LightState& s) {
   p.putUChar("spd", s.speed);
   p.putUChar("int", s.intensity);
   p.putUShort("dur", s.durationMin);
+  p.putFloat("fhz", s.flickerHz);
+  p.putUChar("famp", s.flickerAmp);
   p.end();
 }
 

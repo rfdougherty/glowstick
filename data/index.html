@@ -74,6 +74,18 @@ details summary { cursor: pointer; color: var(--dim); }
   </div>
 
   <div class="card">
+    <h2>Flicker <span class="sub" style="text-transform:none;letter-spacing:0">— a sine wave over any effect</span></h2>
+    <div class="row">
+      <button id="flk" class="toggle">Off</button>
+      <button data-hz="10">10 Hz</button><button data-hz="40">40 Hz</button>
+    </div>
+    <div class="row"><label>Frequency</label><input id="fhz" type="range" min="0.5" max="60" step="0.5"><output id="fhzv"></output></div>
+    <div class="row"><label>Amplitude</label><input id="famp" type="range" min="0" max="100"><output id="fampv"></output></div>
+    <p class="sub" style="margin:6px 0 0">Amplitude is contrast: peaks stay at the effect's level and troughs dip to (1−m)/(1+m) of it, so the average light falls to 1/(1+m) (half at 100%).</p>
+    <p class="sub" style="margin:6px 0 0">⚠ Flicker at about 3–30 Hz can trigger seizures in people with photosensitive epilepsy.</p>
+  </div>
+
+  <div class="card">
     <h2>Colour <span class="sub" style="text-transform:none;letter-spacing:0">(Solid &amp; Breathe)</span></h2>
     <div class="row"><label>White</label><input id="kelvin" type="range" min="1800" max="6500" step="50"><output id="kelvinv"></output></div>
     <div class="ct" style="margin:-4px 62px 12px 102px"></div>
@@ -157,12 +169,20 @@ function render(s) {
     const out = $(k + "v");
     if (out) out.textContent = k === "bri" ? Math.round(v / 2.55) + "%" : k === "kelvin" ? v + "K" : k === "duration" ? v + "m" : k === "hue" ? v + "°" : v + (k === "sat" ? "%" : "");
   }
+  $("flk").textContent = s.flicker ? "On" : "Off";
+  $("flk").classList.toggle("on", s.flicker);
+  if (document.activeElement !== $("fhz") && dragging !== "fhz") $("fhz").value = s.flicker_hz;
+  if (document.activeElement !== $("famp") && dragging !== "famp") $("famp").value = s.flicker_amplitude;
+  $("fhzv").textContent = s.flicker_hz + " Hz";
+  $("fampv").textContent = s.flicker_amplitude + "%";
+  document.querySelectorAll("[data-hz]").forEach(b => b.classList.toggle("on", s.flicker && +b.dataset.hz === s.flicker_hz));
   document.querySelectorAll("#fx button").forEach(b => b.classList.toggle("on", !s.raw && b.dataset.fx === s.effect));
   $("durrow").style.display = (s.effect === "Sunrise" || s.effect === "Sunset") ? "" : "none";
   let st = s.raw ? "Direct LED control" : s.effect;
   if (s.effect === "Sun" && s.time_valid) st += ` · sun ${s.info.elevation}°` + (s.sun_speed > 1 ? ` · preview ${fmtTime(s.sun_utc)}` : "");
   if ((s.effect === "Sunrise" || s.effect === "Sunset") && s.on) st += ` · ${Math.round(s.info.progress * 100)}%`;
   if (!s.time_valid) st += " · waiting for clock";
+  if (s.flicker) st += ` · flicker ${s.flicker_hz} Hz ${s.flicker_amplitude}%`;
   $("status").textContent = st + ` · ${s.temp_mv} mV`;
   LEDS.forEach(([k], i) => {
     const v = s.out[k] || 0;
@@ -204,6 +224,10 @@ function buildUi() {
   slide("intensity", v => ({intensity: v}));
   slide("duration", v => ({duration: v}));
   slide("kelvin", v => ({color_temp: v}));
+  slide("fhz", v => ({flicker_hz: v}));
+  slide("famp", v => ({flicker_amplitude: v}));
+  $("flk").onclick = () => send({flicker: !(S && S.flicker)});
+  document.querySelectorAll("[data-hz]").forEach(b => b.onclick = () => send({flicker: true, flicker_hz: +b.dataset.hz}));
   slide("hue", v => ({color: {h: v, s: +$("sat").value}}));
   slide("sat", v => ({color: {h: +$("hue").value, s: v}}));
   document.querySelectorAll("[data-lapse]").forEach(b => b.onclick = async () => {

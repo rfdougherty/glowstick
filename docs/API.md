@@ -12,7 +12,8 @@ The live state:
 ```json
 {
   "on": true, "brightness": 200, "color_mode": "color_temp", "hue": 30, "sat": 60, "kelvin": 2700,
-  "effect": "Fire", "speed": 50, "intensity": 50, "duration": 30, "raw": false,
+  "effect": "Fire", "speed": 50, "intensity": 50, "duration": 30,
+  "flicker": false, "flicker_hz": 40, "flicker_amplitude": 50, "flicker_max_hz": 60, "raw": false,
   "out": {"royal_blue": 0.001, "blue": 0, "cyan": 0, "green": 0, "lime": 0.04, "amber": 0.12, "red": 0.14},
   "preview": "#ff8400", "level": 0.14, "max_duty": 0.35,
   "time_valid": true, "utc": 1796693790, "sun_utc": 1796693790, "sun_speed": 1,
@@ -22,7 +23,7 @@ The live state:
 }
 ```
 
-`out` is the duty each LED is being driven at (0–1, after brightness and limits). `preview` is an sRGB approximation of the colour. `info` describes the sun for the Sun, Sunrise and Sunset effects.
+`out` is the duty each LED is being driven at (0–1, after brightness and limits, before flicker). `preview` is an sRGB approximation of the colour. `info` describes the sun for the Sun, Sunrise and Sunset effects.
 
 ### `POST /api/light`
 The same JSON that Home Assistant sends on `glowstick/light/set`, plus the effect numbers. Every field is optional.
@@ -30,13 +31,16 @@ The same JSON that Home Assistant sends on `glowstick/light/set`, plus the effec
 ```json
 {"state": "ON", "brightness": 180, "effect": "Sun", "transition": 2,
  "color": {"h": 20, "s": 100}, "color_temp": 2700,
- "speed": 40, "intensity": 70, "duration": 20}
+ "speed": 40, "intensity": 70, "duration": 20,
+ "flicker": true, "flicker_hz": 40, "flicker_amplitude": 50}
 ```
 
 - `brightness` is 0–255, on a perceptual (CIE L*) curve. 0 turns the light off; any other value turns it on.
 - `color` (hs) or `color_temp` (kelvin, 1800–6500) sets the colour. Saturation 100 means the edge of the LEDs' gamut, not sRGB's. Choosing a colour while an animated effect runs switches to Solid (Breathe keeps breathing the new colour).
 - `effect` is one of the names in `/api/state` (case-insensitive). Selecting Sunrise or Sunset (re)starts it.
 - `transition` is a cross-fade in seconds (the default is set in Settings).
+
+- `flicker` overlays a sinusoidal flicker on whatever is showing: any effect, and raw channels too. `flicker_hz` is 0.5–60 Hz. `flicker_amplitude` is the Michelson contrast in percent (0–100). The gain is `(1 + m·sin 2πft) / (1 + m)`, so peaks stay at the unflickered level, troughs fall to `(1−m)/(1+m)` and the mean to `1/(1+m)`. The gain never exceeds 1, so flicker can't break the limits or the USB cap. It is a sinusoid in PWM duty; at very low duties the driver rounds off short pulses, so the light may not follow exactly (unmeasured). The duty is updated every 1 ms and the PWM runs at 500 Hz, so the sine is a staircase of 2 ms steps (60 Hz is about 8 steps per cycle). Turning flicker on or off and changing the amplitude ease at 200%/s. The frequency and amplitude are saved, but flicker is always off after a reboot.
 
 Returns the new state.
 
@@ -90,4 +94,4 @@ On connect the lamp clears any retained command (so a stale one never fires), su
 
 ## Serial console (115200 baud)
 
-`state` · `on` · `off` · `bri <0-255>` · `k <kelvin>` · `hs <hue> <sat>` · `fx <effect>` · `speed <0-100>` · `int <0-100>` · `solo <led> [percent]` (light one LED alone, raw) · `lapse <x> [sunrise|sunset|noon]` (time-lapse the Sun; `lapse 1` = real time) · `mqtt` · `net` · `reboot`
+`state` · `on` · `off` · `flicker <hz> [amplitude %]` · `flicker off` · `bri <0-255>` · `k <kelvin>` · `hs <hue> <sat>` · `fx <effect>` · `speed <0-100>` · `int <0-100>` · `solo <led> [percent]` (light one LED alone, raw) · `lapse <x> [sunrise|sunset|noon]` (time-lapse the Sun; `lapse 1` = real time) · `mqtt` · `net` · `reboot`

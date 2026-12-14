@@ -27,7 +27,10 @@ brightness, flicker precision). We don't add complexity that leaves the light un
   from estimates based on duty.
 - **Alternative MCU (section 3.4):** the original ESP32 (ESP32-WROOM-32UE) has 16 LEDC
   channels, enough for all 14 LEDs on-chip at 16-bit with no PCA9685 and no clock sync. It
-  costs a USB-UART bridge, native USB and any room to grow past 14. Undecided (section 8).
+  costs a USB-UART bridge, native USB and any room to grow past 14. Or keep the S3 and
+  give the LEDs a dedicated RP2040/RP2350 co-processor (section 3.5): 16-bit, aligned by
+  construction, and independent of the S3, at the cost of a second firmware. Undecided
+  (section 8).
 - **Power:** the LEDs run only from the DC input, never from USB, so plugging in USB to program
   the board can't overload a port.
 
@@ -173,6 +176,98 @@ more design effort to sync, but keeps native USB/JTAG, a newer chip, and 10 spar
 Section 6 found that nothing improves past 14 *of the candidates simulated*. The high-CRI
 white LEDs (Cree XP-G3 5700 K, Luminus SST-20 2700 K) haven't been simulated yet. If they
 earned channels, the ESP32 would have no pins left for them.
+
+### 3.5 Alternative: S3 + an RP2040/RP2350 LED co-processor
+
+Keep the S3 (section 3), but replace the PCA9685 with a Raspberry Pi RP2040 or RP2350 that owns
+all LED timing. The S3 keeps Wi-Fi, the web UI, MQTT, colour maths and the white table. It
+sends the co-processor duties and effect parameters over SPI.
+
+**PWM.** The RP2040 has 8 PWM slices with 2 outputs each: **16 hardware PWM outputs with
+16-bit counters**, all on one system clock. At 500 Hz every channel gets full 16-bit
+resolution. One register write starts all slices together, so they are phase-aligned by
+construction. Each slice double-buffers its compare value and applies it at the end of the
+period, so duty changes never glitch. If 16 is ever not enough, the PIO state machines can
+generate more PWM on any of the 30 GPIO. The RP2350 is the newer part: its larger package
+(RP2350B, 48 GPIO) adds PWM slices. Confirm the slice count and pin mapping in its datasheet
+before relying on more than 16.
+
+**What moves to the co-processor:**
+
+- The PWM outputs, 14 used and 2 spare.
+- Flicker synthesis: the S3 sends frequency, depth and phase; the co-processor computes the
+  sine at ≥ 1 kHz, in lockstep with its own PWM.
+- Per-channel duty linearization (section 4.4) and temporal dithering beyond 16 bits for the
+  deepest dimming.
+- **An independent safety layer:**
+  - a watchdog that fades the LEDs to off if the S3 stops talking;
+  - an over-temperature cutoff from the TMP117 ALERT, wired to the co-processor;
+  - a hard power cap.
+
+  These keep working if the S3 crashes, reboots or is being reflashed.
+
+**Link.** SPI from the S3 (any pins through the GPIO matrix), with the S3 as master. A full
+14-channel update is ~28 bytes plus framing, about 25 µs at 10 MHz. With a CRC and a
+sequence number, a corrupted or missed frame is detected and dropped. Proposed S3 pins, from
+section 3.1's spares, freed by dropping the PCA9685:
+
+| S3 GPIO | Function |
+|---|---|
+| IO12 / IO13 / IO14 / IO21 | SPI SCK / MOSI / MISO / CS |
+| IO39 | co-processor IRQ to the S3 (fault, ready); CLK_OUT is no longer needed |
+| IO42 | co-processor RUN (reset), driven by the S3 |
+| IO40 / IO41 | SWD clock / data, so the S3 can reflash the co-processor |
+| IO47 | co-processor BOOTSEL (optional) |
+
+The S3's 8 LEDC pins (IO4–7, IO15–18) become free, or can stay connected as a fallback path.
+
+**Parts.**
+
+- Bare RP2040: QFN-56, external QSPI flash (≥ 2 MB), 12 MHz crystal and decoupling, about
+  15 parts. Its internal regulator supplies the 1.1 V core.
+- The RP2354 variants put 2 MB of flash in the package, removing the flash chip.
+- A Pico or Pico 2 module needs none of that, but at 51 × 21 mm it is large.
+
+The LED EN lines keep their 100 kΩ pull-downs, so every driver stays off while the
+co-processor resets or is unprogrammed.
+
+**Firmware.** A second, small image: C/C++ with the Pico SDK (or Arduino-Pico). It has a
+fixed job, and changes rarely once linearization and flicker work. To update it:
+
+- **Normal path:** the S3 holds RUN, writes the image over SWD, then releases RUN. Open-source
+  SWD flashers for microcontrollers exist; we'd adapt one. The S3 firmware can then carry the
+  co-processor image, so one OTA updates both.
+- **Recovery:** an SWD header and a BOOTSEL button.
+
+The S3 side shrinks to one SPI "PWM back end" in place of LEDC + PCA9685.
+
+**Microchip alternatives considered:**
+
+- dsPIC33CK: 16 high-resolution PWM outputs, but aimed at power conversion, with a proprietary
+  toolchain.
+- SAMD21/51: TCC timers with mixed channel counts and resolutions, awkward for 14 matched
+  channels.
+- PIC18-Q and AVR-Dx: a few 16-bit PWM channels each, so several chips would be needed.
+
+None offers the RP2040's 16 identical, aligned 16-bit channels at ~$1 with a free, open
+toolchain.
+
+**Comparison of the three PWM options:**
+
+| | S3 + PCA9685 (3.2) | ESP32 only (3.4) | S3 + RP2040 (3.5) |
+|---|---|---|---|
+| Resolution at 500 Hz | 14-bit / 12-bit | 16-bit | 16-bit, more with dithering |
+| Sync for flicker | EXTCLK from the S3, unconfirmed | one clock | one clock, flicker computed locally |
+| LED channels | 24 | 14 (pin-limited) | 16 hardware, more via PIO |
+| Native USB / JTAG | yes | no (UART bridge) | yes |
+| Firmware images | 1 | 1 | 2 |
+| LEDs safe if the main MCU crashes | outputs hold their last state | no | yes: watchdog, thermal and power limits |
+| Extra parts | PCA9685 | USB-UART bridge + auto-reset | RP2040 + flash + crystal (or RP2354) |
+
+**Assessment.** If we accept maintaining a second small firmware, this is the strongest
+option. It is the only one with all of: native USB, 16-bit dimming, sync by construction,
+room past 14 channels, and LED safety that doesn't depend on the Wi-Fi MCU. The original
+ESP32 stays the simplest if 14 channels is final.
 
 ## 4. LED drivers: PAM2804 buck, one per LED
 
@@ -411,6 +506,9 @@ Findings on the v1 board ([full report](../../tools/spectral/out/current7/report
   Configure CLK_OUT on IO39 for the PCA9685 EXTCLK; set the PCA9685 prescaler for ~500 Hz.
 - ESP32 option: one LEDC back end, 16-bit, with each speed group bound to one timer
   (section 3.4); a new board definition.
+- Co-processor option: an SPI PWM back end on the S3, and a new RP2040/RP2350 firmware
+  (PWM, flicker synthesis, linearization, watchdog and thermal cutoff), flashed by the S3
+  over SWD (section 3.5).
 - Remove the 35% USB cap on this board, since the LEDs can't draw from USB. Keep the per-LED
   thermal ceilings until v2 has been measured.
 - INA228 power and TMP117 temperature: a measured power budget and an over-temperature cutoff.
@@ -424,7 +522,8 @@ Findings on the v1 board ([full report](../../tools/spectral/out/current7/report
 1. Confirm the 14-LED set (section 6.3). In particular: is far-red wanted for its own sake
    (for example, near-infrared/photobiomodulation or plant experiments)? For colour alone it
    adds nothing visible, and the 670 nm deep red or a spare channel could take its place.
-2. MCU: ESP32-S3 + PCA9685, or the original ESP32 with all 14 channels on-chip (section 3.4)?
+2. LED PWM: S3 + PCA9685 (3.2), the original ESP32 alone (3.4), or S3 + RP2040/RP2350
+   co-processor (3.5)? The co-processor is the strongest if we accept a second firmware.
    Simulating the high-CRI white LEDs first would show whether we need room past 14.
 3. Power input: 5 V adapter or USB-C PD 20 V with an on-board 5 V buck (section 4.3)?
 4. Drivers on the controller board or on the LED board (section 5)?

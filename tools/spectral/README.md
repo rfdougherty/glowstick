@@ -1,7 +1,8 @@
 # Spectral tools
 
 Simulates what a set of LEDs can do: colour gamut, and how well they render colour when mixed
-to white. Used to check the current 7-LED board and to choose LEDs for an 8-LED board.
+to white. Used to check the current 7-LED board and to choose the LED count and set for the v2
+board ([design proposal](../../docs/design/controller-v2.md), section 6).
 
 ```bash
 cd tools/spectral
@@ -9,8 +10,14 @@ uv run selftest.py                    # sanity checks (D65, Ra=100 for a blackbo
 uv run evaluate.py --firmware         # the current board, plus what firmware v0.2 mixed
 uv run gen_white_table.py             # regenerate src/core/white_table.h (5-10 min)
 uv run evaluate.py --leds royal_blue,blue,cyan,green,lime,amber,red_orange,deep_red --name my8
-uv run select8.py --bins 30           # search every 8-of-N board (~15 min on 8 cores)
+uv run select8.py --n 8 --bins 20     # search every 8-of-15 board (~90 min on 30 cores)
+uv run channel_count.py x             # summarize runs named x8 ... x15 (select8.py --name xN)
 ```
+
+`select8.py` takes `--n` (LEDs per board), `--exclude`/`--require` (LED keys), `--dup`
+(allow two of an LED), `--jobs` and `--name`. Large searches were run on a 16-core server; the
+committed results under `out/` are the summaries (`x_channel_count.*`, each size's `xN/report.md`
+and `pareto.png`) and the full output for the recommended 14-LED board (`x14_balanced/`).
 
 Outputs go to `out/<name>/`: `gamut.png` (CIE 1931 xy and CIE 1976 u′v′), `gamut_xy.png`
 (a single xy panel styled after the Rec.2020 reference image), `spectra.png`, `report.md`.
@@ -35,8 +42,11 @@ wavelength:
 - **Output**: the datasheet's typical flux (lm) or radiometric power (mW) at its test current,
   scaled to the drive current as `(I/I_test)^0.85` (droop). Royal Blue is rated at 700 mA, the
   others at 350 mA.
-- `violet` and `far_red` aren't in DS68. Their values are typical figures for the class and
-  are marked UNVERIFIED in `leds.toml`.
+- LEDs beyond DS68 (two violets, sky blue, a 670 nm deep red, far-red) come from their own
+  datasheets, listed in `leds.toml` with the revision used. Test conditions differ between
+  makers: LUXEON C flux is at T<sub>j</sub> = 85 °C (conservative next to the Rebel's 25 °C),
+  and Cree's colour flux is a minimum bin. The far-red datasheet gives no FWHM: 25 nm is
+  assumed.
 - Real spectra: `glowspec.leds.from_measured_csv()` loads a spectrometer CSV (wavelength, power)
   as an LED. Once the LEDs are measured, use that.
 
@@ -57,12 +67,17 @@ They differ by at most 0.02 Δu′v′. The plotted curves are a single sample L
   brightest white the LEDs can make at that colour (a linear program, `max_lumens`). Without the
   floor, Rf is nearly indifferent to LEDs you can barely see. The optimizer then runs far-red or
   violet at full duty and dims everything else, giving a "perfect" 10 lm white.
+  A relative floor can't compare boards of different sizes: a board with more LEDs has a
+  brighter maximum, so its floor is higher. `lm_min` sets an absolute floor in lumens instead,
+  and the search reports worst-case Rf at ≥ 500 lm and ≥ 800 lm (about the current board's
+  maximum, and well above it). A board that can't reach a floor gets no score (nan) there.
   TM-30 Rf is the primary metric. CIE Ra uses only 8 desaturated samples and can be gamed by
   narrow-band mixes. R9 (saturated red) is listed because Ra hides it.
 - **smooth**: the relative RMS difference between the mix and the reference illuminant
   (blackbody or CIE daylight) over 400–700 nm, at equal luminance. It measures how much the
   spectrum resembles a full-spectrum light, separately from how well it renders colour.
   `white_smooth` is the mix that minimizes it. Mixes can render colour well and still be spiky.
+  The search reports it for whites of at least 500 lm.
 - **Firmware v0.2 baseline** (`--firmware`, current board only):
   [`glowspec/firmware.py`](glowspec/firmware.py) ports the old geometric mixer from
   `src/core/color.cpp`. It applies that mixer's duties to the modelled LED spectra, which shows

@@ -183,10 +183,10 @@ def _finish(leds, B, w, cct, objective) -> WhiteMix:
 
 
 def white_smooth(leds: list[Led], cct: float, B: np.ndarray | None = None,
-                 lm_frac: float | None = None) -> WhiteMix:
+                 lm_frac: float | None = None, lm_min: float | None = None) -> WhiteMix:
     """The mix closest in spectral shape to the reference illuminant (400-700 nm), constrained
     to land exactly on the Planckian locus at `cct`. A bounded linear least-squares problem.
-    `lm_frac`: brightness floor, as in white_best."""
+    `lm_frac`, `lm_min`: brightness floors, as in white_best."""
     B = _basis(leds) if B is None else B
     m = (WL >= 400) & (WL <= 700)
     ref = reference_spd(cct)
@@ -205,12 +205,22 @@ def white_smooth(leds: list[Led], cct: float, B: np.ndarray | None = None,
     A = np.vstack([B[m] * scale, k * eq / np.abs(eq).max(axis=1, keepdims=True), ridge])
     b = np.concatenate([ref[m] * scale, k * beq / np.abs(eq).max(axis=1), np.zeros(B.shape[1])])
     ub = np.inf
-    if lm_frac:
+    if lm_frac or lm_min:
         lmax, _ = max_lumens(leds, (tx, ty), B)
-        if lmax > 0:
-            ub = 683.0 / (lm_frac * lmax)  # Y = 1 here, so brightness = 683 / max(w)
+        floor = _floor(lmax, lm_frac, lm_min)
+        if floor:
+            ub = 683.0 / floor  # Y = 1 here, so brightness = 683 / max(w)
     w = lsq_linear(A, b, bounds=(0, ub), method="bvls").x
     return _finish(leds, B, w, cct, "smooth")
+
+
+def _floor(lmax: float, lm_frac: float | None, lm_min: float | None) -> float:
+    """The brightness floor in lumens: the larger of lm_frac x the brightest possible white and
+    lm_min. Raises if the LEDs can't reach it."""
+    floor = max(lm_frac * lmax if lm_frac else 0.0, lm_min or 0.0)
+    if floor > lmax * (1 + 1e-9):
+        raise ValueError(f"brightness floor {floor:.0f} lm above the maximum {lmax:.0f} lm")
+    return floor
 
 
 def max_lumens(leds: list[Led], xy_target: np.ndarray, B: np.ndarray | None = None) -> tuple[float, np.ndarray]:
@@ -228,14 +238,16 @@ def max_lumens(leds: list[Led], xy_target: np.ndarray, B: np.ndarray | None = No
 
 def white_best(leds: list[Led], cct: float, metric: str = "Rf", starts: int = 4,
                seed: int = 0, target: np.ndarray | None = None, w0: np.ndarray | None = None,
-               lm_frac: float | None = None) -> WhiteMix:
+               lm_frac: float | None = None, lm_min: float | None = None) -> WhiteMix:
     """Maximize a colour-rendering metric (Rf or Ra) with the chromaticity pinned to the
     Planckian locus at `cct`, or to `target` (xy) if given. `w0` (duties) warm-starts the
     search; otherwise it starts from the smoothest mix.
 
     `lm_frac`: keep the white at least this fraction as bright as the brightest white the LEDs
     can make at that chromaticity. Without it the optimizer may run a nearly invisible LED
-    (far-red, violet) at full duty and dim everything else, since Rf barely cares."""
+    (far-red, violet) at full duty and dim everything else, since Rf barely cares.
+    `lm_min`: an absolute floor in lumens (at full duty), comparable between boards. Raises
+    ValueError if the LEDs can't reach it at this chromaticity."""
     B = _basis(leds)
     tx, ty = target_xy(cct) if target is None else target
     X, Y, Z = (B.T @ c for c in (XBAR, YBAR, ZBAR))
@@ -256,10 +268,11 @@ def white_best(leds: list[Led], cct: float, metric: str = "Rf", starts: int = 4,
     # floor is an upper bound on every weight.
     ub = None
     starts_w = []
-    if lm_frac:
+    if lm_frac or lm_min:
         lmax, wmax = max_lumens(leds, (tx, ty), B)
-        if lmax > 0:
-            ub = 683.0 / (lm_frac * lmax)
+        floor = _floor(lmax, lm_frac, lm_min)
+        if floor:
+            ub = 683.0 / floor
             starts_w.append(wmax / (Y @ wmax))
     if w0 is None:
         w0 = white_smooth(leds, cct, B).duty

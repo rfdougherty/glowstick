@@ -30,7 +30,8 @@ from glowspec.leds import ROOT, load_library
 
 DRIVE = 700
 LM_FRAC = 0.6   # every white keeps >= 60% of the brightest white the board can make at that colour
-LM_HIGH = 0.85  # ... and the "bright" whites keep >= 85%
+LM_ABS = (500.0, 800.0)  # absolute floors (lm) for the "bright" whites, comparable between boards
+                         # of any size; 500 lm is about the current board's brightest 2700 K white
 
 
 def led_for(lib, key: str):
@@ -53,12 +54,13 @@ def score(keys: tuple[str, ...], wl_override: dict | None = None, starts: int = 
          "pointer_uv": g.pointer_uv, "hull": "+".join(g.hull_keys)}
     for cct in CCTS:
         r[f"lmax{cct}"], _ = M.max_lumens(leds, M.target_xy(cct))
-        hi = M.white_best(leds, cct, "Rf", starts=starts, lm_frac=LM_HIGH)
-        r[f"Rf85_{cct}"] = hi.q["Rf"]
-        r[f"lm85_{cct}"] = hi.lumens
+        for floor in LM_ABS:  # NaN when the board can't make a white this bright
+            ok = r[f"lmax{cct}"] >= floor
+            r[f"Rf{floor:.0f}_{cct}"] = (M.white_best(leds, cct, "Rf", starts=starts, lm_min=floor).q["Rf"]
+                                         if ok else np.nan)
         w = M.white_best(leds, cct, "Rf", starts=starts, lm_frac=LM_FRAC)
-        sm = M.white_smooth(leds, cct, lm_frac=LM_FRAC)
-        r[f"smooth{cct}"] = sm.q["smooth"]
+        r[f"smooth{cct}"] = (M.white_smooth(leds, cct, lm_min=LM_ABS[0]).q["smooth"]
+                             if r[f"lmax{cct}"] >= LM_ABS[0] else np.nan)
         r[f"Rf{cct}"] = w.q["Rf"]
         r[f"Ra{cct}"] = w.q["Ra"]
         r[f"R9_{cct}"] = w.q["R9"]
@@ -69,12 +71,18 @@ def score(keys: tuple[str, ...], wl_override: dict | None = None, starts: int = 
     r["smooth_mean"] = float(np.mean([r[f"smooth{c}"] for c in CCTS]))
     r["lm_min"] = min(r[f"lm{c}"] for c in CCTS)
     r["lmax_min"] = min(r[f"lmax{c}"] for c in CCTS)
-    r["Rf85_min"] = min(r[f"Rf85_{c}"] for c in CCTS)
-    r["lm85_min"] = min(r[f"lm85_{c}"] for c in CCTS)
+    for floor in LM_ABS:  # NaN if any CCT can't reach the floor
+        r[f"Rf{floor:.0f}_min"] = float(np.min([r[f"Rf{floor:.0f}_{c}"] for c in CCTS]))
     return r
 
 
+def nz(v: float, bad: float = -1e9) -> float:
+    """NaN (floor not reachable) ranks last."""
+    return bad if v != v else v
+
+
 def pareto(rows, a="locus_uv", b="Rf_min"):
+    rows = [r for r in rows if r[a] == r[a] and r[b] == r[b]]
     front = []
     for r in rows:
         if not any(o[a] >= r[a] and o[b] >= r[b] and (o[a] > r[a] or o[b] > r[b]) for o in rows):
@@ -130,16 +138,16 @@ def main():
     cur7 = set(boards["current7"]["leds"])
     plus1 = sorted((r for r in rows if cur7 <= set(r["leds"].split("+"))), key=lambda r: -r["Rf_min"])
 
-    # Balanced: at least as bright as the current board, within 1 Rf (at the 85% brightness
-    # floor) of the best such board, then the largest gamut.
+    # Balanced: at least as bright as the current board, within 1 Rf (whites ≥ 500 lm)
+    # of the best such board, then the largest gamut.
     bright = [r for r in rows if r["lmax_min"] >= current["lmax_min"]] or rows
-    best85 = max(r["Rf85_min"] for r in bright)
+    best85 = max(nz(r["Rf500_min"]) for r in bright)
     picks = {
         "best_fidelity": max(rows, key=lambda r: (round(r["Rf_min"], 1), r["locus_uv"])),
-        "brightest": max(rows, key=lambda r: (round(r["lmax_min"]), r["Rf85_min"])),
+        "brightest": max(rows, key=lambda r: (round(r["lmax_min"]), nz(r["Rf500_min"]))),
         "best_gamut": max(rows, key=lambda r: (round(r["locus_uv"], 4), r["Rf_min"])),
-        "balanced": max((r for r in bright if r["Rf85_min"] >= best85 - 1.0), key=lambda r: r["locus_uv"]),
-        "best_smooth": min(rows, key=lambda r: r["smooth_mean"]),
+        "balanced": max((r for r in bright if nz(r["Rf500_min"]) >= best85 - 1.0), key=lambda r: r["locus_uv"]),
+        "best_smooth": min(rows, key=lambda r: nz(r["smooth_mean"], 1e9)),
         "current7_plus_one": plus1[0] if plus1 else None,
     }
 
@@ -147,8 +155,8 @@ def main():
     fig, axes = plt.subplots(1, 2, figsize=(14, 6), dpi=130)
     panels = [("locus_uv", 100, "Rf_min", "gamut: % of all visible chromaticities (CIE 1976 u′v′)",
                f"worst-case TM-30 Rf, whites ≥ {100 * LM_FRAC:.0f}% of max brightness", "gamut vs. fidelity"),
-              ("lmax_min", 1, "Rf85_min", "brightest white the board can make (lm, worst of 2700/4000/6500 K)",
-               f"worst-case TM-30 Rf, whites ≥ {100 * LM_HIGH:.0f}% of max brightness", "brightness vs. fidelity")]
+              ("lmax_min", 1, "Rf500_min", "brightest white the board can make (lm, worst of 2700/4000/6500 K)",
+               f"worst-case TM-30 Rf, whites ≥ {LM_ABS[0]:.0f} lm", "brightness vs. fidelity")]
     for ax, (xk, xs, yk, xl, yl, title) in zip(axes, panels):
         ax.scatter([r[xk] * xs for r in rows], [r[yk] for r in rows], s=12, color="#9aa7b8", lw=0,
                    label=f"all {len(rows)} combinations")
@@ -182,11 +190,11 @@ def main():
             spread[name] = {m: (np.percentile([q[m] for q in res], 5), np.percentile([q[m] for q in res], 95))
                             for m in ("locus_uv", "Rf_min", "R9_min", "lmax_min")}
 
-    hdr = ("| board | LEDs | visible % | Rec.2020 % | max lm | Rf min | R9 min | lm | Rf min @85% | lm @85% | smooth |\n"
+    hdr = ("| board | LEDs | visible % | Rec.2020 % | max lm | Rf min | R9 min | lm | Rf min ≥500 lm | Rf min ≥800 lm | smooth |\n"
            "|---|---|---|---|---|---|---|---|---|---|---|")
     line = lambda n, r: (f"| {n} | {r['leds']} | {100 * r['locus_uv']:.1f} | {100 * r['rec2020_uv']:.1f} | "
                          f"{r['lmax_min']:.0f} | {r['Rf_min']:.1f} | {r['R9_min']:.0f} | {r['lm_min']:.0f} | "
-                         f"{r['Rf85_min']:.1f} | {r['lm85_min']:.0f} | {r['smooth_mean']:.2f} |")
+                         f"{r['Rf500_min']:.1f} | {r['Rf800_min']:.1f} | {r['smooth_mean']:.2f} |")
     led_tab = ["| LED | part | lm | mW | source |", "|---|---|---|---|---|"]
     for k in pool_keys:
         l = led_for(lib, k).at(DRIVE)
@@ -194,18 +202,18 @@ def main():
     L = [f"# {a.n}-LED selection", "",
          f"{len(combos)} combinations of {a.n} from: {', '.join(pool_keys)}. Drive {DRIVE} mA each. "
          f"White mixes maximize TM-30 Rf on the Planckian locus at 2700/4000/6500 K, keeping at least "
-         f"{100 * LM_FRAC:.0f}% (and, in the @85% columns, {100 * LM_HIGH:.0f}%) of the brightest white the "
-         "board can make at each. *max lm*: that brightest white, worst of the three CCTs. *Rf min*, *R9 min*, "
+         f"{100 * LM_FRAC:.0f}% of the brightest white the board can make at each; the *≥500/800 lm* "
+         "columns instead require that absolute brightness (nan: the board can't reach it). *max lm*: that brightest white, worst of the three CCTs. *Rf min*, *R9 min*, "
          "*lm*: the fidelity whites (worst CCT). *smooth*: mean relative RMS difference from the reference "
-         "illuminant (400-700 nm) of the smoothest white with the 60% floor (lower = more like "
-         "daylight/incandescent). Balanced = at least as bright as the current board, within 1 Rf @85% of "
+         "illuminant (400-700 nm) of the smoothest white of at least 500 lm (lower = more like "
+         "daylight/incandescent). Balanced = at least as bright as the current board, within 1 Rf (≥500 lm) of "
          "the best such board, then the largest gamut.", "",
          "![pareto](pareto.png)", "", "## Candidate LEDs at the drive current", ""] + led_tab + [
          "", "Gamut corners made by LEDs with almost no lumens (violet, far-red) are real but dim colours.",
          "", "## Picks", "", hdr, line("current 7", current)]
     L += [line(n.replace("_", " "), r) for n, r in picks.items() if r]
     L += ["", "## Pareto front: gamut vs Rf", "", hdr] + [line("", r) for r in front]
-    L += ["", "## Pareto front: brightness vs Rf @85%", "", hdr] + [line("", r) for r in pareto(rows, "lmax_min", "Rf85_min")]
+    L += ["", "## Pareto front: brightness vs Rf (≥500 lm)", "", hdr] + [line("", r) for r in pareto(rows, "lmax_min", "Rf500_min")]
     L += ["", "## Current 7 + one more LED", "", hdr] + [line("", r) for r in plus1]
     if spread:
         L += ["", f"## Bin spread ({a.bins} random draws within each LED's wavelength bins, 5th-95th percentile)", "",

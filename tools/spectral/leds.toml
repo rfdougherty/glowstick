@@ -164,35 +164,74 @@ test_mA = 350
 vf = 2.10
 source = "DS68 Tables 1-3, 7b"
 
-# ---------------------------------------------------------------- outside DS68: VERIFY before use
-# Typical values for the LED class, not from a datasheet in this repo. Treat any result that
-# depends on them as provisional until the real part's datasheet is checked.
+# ---------------------------------------------------------------- beyond DS68 (datasheet-backed)
+# Test conditions differ between makers: LUXEON C/C ES flux is at Tj = 85 C (lower than the
+# Rebel's 25 C figures, so these are conservative); Cree colour flux is a *minimum* bin at 25 C.
 
-[violet]
-part = "ELUA3535OGB-P0010U23240500-VD1M"   # the 405 nm part in ../MultiSpectLED
+[violet_405]
+part = "SST-10-UV-A130-G405-00"   # Luminus; neutral thermal pad, 3.5 x 3.5 mm
 model = "ohno"
 wl_type = "peak"
 wl = 405.0
-wl_range = [400.0, 410.0]
-fwhm = 15.0          # typical InGaN UV-A/violet; VERIFY
-flux = 1000.0        # mW, rough; VERIFY
+wl_range = [400.0, 410.0]   # bins 400-405 and 405-410
+fwhm = 10.0
+flux = 930.0                # typ (900 min) at 500 mA
 unit = "mW"
-test_mA = 700
-vf = 3.3
-source = "UNVERIFIED typical values"
+test_mA = 500
+vf = 3.3                    # 4.0 max at 500 mA: check driver headroom. Tj max 100 C
+source = "Luminus SST-10-UV PDS-002674 Rev 05"
 
-[far_red]
-part = "QBHP684-IR4BU"   # the 740 nm part in ../MultiSpectLED
+[violet_425]
+part = "L1C1-VLT1000000000"  # LUXEON C Violet; isolated thermal pad, 2.0 x 2.0 mm
 model = "ohno"
 wl_type = "peak"
-wl = 740.0
-wl_range = [730.0, 750.0]
-fwhm = 25.0          # typical AlGaAs far-red; VERIFY
-flux = 300.0         # mW, rough; VERIFY
+wl = 425.0
+wl_range = [420.0, 430.0]
+fwhm = 20.0
+flux = 606.0                # typ (480 min) at 350 mA, Tj 85 C
 unit = "mW"
-test_mA = 700
-vf = 2.0
-source = "UNVERIFIED typical values"
+test_mA = 350
+vf = 2.87
+source = "Lumileds DS144 LUXEON C Color Line 20261030"
+
+[sky_blue]
+part = "L1C1-BLU1000000000 (CAT bin 50)"  # LUXEON C Blue, ordered in its longest bin
+model = "ohno"
+wl_type = "dominant"
+wl = 482.5
+wl_range = [480.0, 485.0]
+fwhm = 20.0
+flux = 48.0                 # typ over the whole 465-485 range at 350 mA, Tj 85 C
+unit = "lm"
+test_mA = 350
+vf = 2.63
+source = "Lumileds DS144 LUXEON C Color Line 20261030 (bin 50 by CAT code)"
+
+[deep_red_670]
+part = "L1C2-DRD1000000000 (bin 20)"  # LUXEON C ES Deep Red, longest bin 665-675
+model = "ohno"
+wl_type = "peak"
+wl = 670.0
+wl_range = [665.0, 675.0]
+fwhm = 22.0
+flux = 1100.0               # typ at 1000 mA, Tj 85 C
+unit = "mW"
+test_mA = 1000
+vf = 2.20
+source = "Lumileds DS565 LUXEON C ES Color Line 20260520"
+
+[far_red]
+part = "XPEBFR-L1-0000-00C01"  # Cree XP-E2 Far Red; electrically isolated centre pad
+model = "ohno"
+wl_type = "peak"
+wl = 730.0
+wl_range = [720.0, 740.0]
+fwhm = 25.0                 # NOT STATED in the datasheet (it has a vector SPD plot to digitize)
+flux = 425.0                # minimum bin at 350 mA, 25 C (no typical given)
+unit = "mW"
+test_mA = 350
+vf = 1.88
+source = "Cree CLD-DS56 REV 25B (FWHM assumed 25 nm: not stated)"
 
 # ---------------------------------------------------------------- boards
 

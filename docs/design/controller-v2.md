@@ -1,7 +1,8 @@
 # Glowstick controller v2: design proposal
 
-**Status:** draft for discussion (2026-12-13). The LED count and choice in section 6 wait on
-the simulation results in [`tools/spectral`](../../tools/spectral/).
+**Status:** draft for discussion (2026-12-14). Section 6 recommends 14 LEDs, from the
+simulations in [`tools/spectral`](../../tools/spectral/); LED spectra are still datasheet
+models until the spectrometer measures them.
 
 **Goal:** the best full-spectrum, widest-gamut lamp we can build. It is deliberately
 over-engineered: we accept complexity that improves the light (gamut, spectral fidelity,
@@ -12,9 +13,12 @@ brightness, flicker precision). We don't add complexity that leaves the light un
 - **Microcontroller:** an Espressif [ESP32-S3-WROOM-1U-N16R2][wroom] module on our own board,
   replacing the Wemos S3 Mini. The module is certified, has a U.FL antenna connector and plenty
   of GPIO.
-- **LED channels:** 8 or more. The 8 main LEDs use the S3's LEDC peripheral at 14-bit/500 Hz.
-  Any extra LEDs use a [PCA9685][pca] 16-channel 12-bit PWM controller, clocked from the S3 so
-  its PWM stays in lockstep with the LEDC channels (section 3.2).
+- **LEDs: 14** (section 6): the current 7 plus PC amber, red-orange, red, two violets (405 and
+  425 nm), sky blue and far-red. Simulated: 93% of all visible chromaticities (v1: 78%),
+  white light at TM-30 Rf ≈ 98–99, and up to ~1,300 lm of white (v1: ~500 lm).
+- **LED channels:** the 8 brightest LEDs use the S3's LEDC peripheral at 14-bit/500 Hz. The
+  other 6 use a [PCA9685][pca] 16-channel 12-bit PWM controller, clocked from the S3 so its PWM
+  stays in lockstep with the LEDC channels (section 3.2). 10 PCA9685 channels stay spare.
 - **LED drivers:** one [PAM2804][pam] synchronous buck constant-current driver per LED, as in Ben
   Krasnow's [MultiSpectLED](https://github.com/benkrasnow/MultiSpectLED). These replace the
   linear MOSFET current sinks.
@@ -138,7 +142,10 @@ totem-pole outputs (25 mA sink, 10 mA source at 5 V) and drive EN directly.
 
 At 5.0 V in and 667 mA: V<sub>LED,max</sub> ≈ 5.0 − 0.667 × (0.45 + 0.1 + 0.15) ≈ 4.5 V,
 using worst-case R<sub>DS(on)</sub>. That's well above the highest Rebel V<sub>f</sub> max
-(3.51 V, DS68 Table 3) and covers a 405 nm violet. A 280 nm UV-C LED (Ben's 5–7.5 V) would
+(3.51 V, DS68 Table 3). The 405 nm violet is the tight one: the SST-10-UV's V<sub>f</sub> is
+4.0 V max at 500 mA, so a worst-case part at 667 mA may sit near 4.2 V. Check it on the first
+build, or run that channel at 500 mA (R<sub>S</sub> 0.2 Ω); its T<sub>j</sub> max is also only
+100 °C. A 280 nm UV-C LED (Ben's 5–7.5 V) would
 **not** work, so stay with visible LEDs.
 
 ### 4.3 Losses and supply sizing
@@ -150,12 +157,13 @@ P ≈ I²·(V<sub>o</sub>·R<sub>H</sub> + (V<sub>in</sub>−V<sub>o</sub>)·R<s
 ground pour with vias.
 
 Each channel at 667 mA, average V<sub>f</sub> ≈ 2.9 V and ~88% efficiency draws about
-**2.2 W**. That's 17.6 W (3.5 A at 5 V) for 8 channels, ~26 W (5.3 A) for 12 and ~35 W
-(7 A) for 16. Several amps at 5 V is awkward through one connector, so there are two options:
+**2.2 W**. That's 17.6 W (3.5 A at 5 V) for 8 channels and **~31 W (6.2 A) for the
+recommended 14**. In practice the whites run several channels well below 100% (section 6), but
+saturated colours and the power budget have to cover all of them. Several amps at 5 V is awkward through one connector, so there are two options:
 
 - **A. 5 V adapter** (8 channels: 5 V / 4 A; more channels: 5 V / 6–8 A) on a barrel jack or
   screw terminal. Simple, but a high-current connector and cable.
-- **B. USB-C Power Delivery, 20 V** (recommended for 10+ channels): a PD sink controller
+- **B. USB-C Power Delivery, 20 V** (recommended for 14 channels): a PD sink controller
   negotiates 20 V at up to 3 A (60 W) or 5 A (100 W, needs a 5 A cable), and an on-board
   synchronous buck makes the 5 V LED rail (≥ 8 A). The same USB-C port can carry the S3's USB
   data, so one cable gives power and programming. This takes more parts, but gives a smaller,
@@ -186,26 +194,127 @@ measurement.
 
 - The v1 module is a LuxeonStar SP-02, seven Rebels custom-mounted on a 40 mm round
   CoolBase. v2 needs our own aluminium MCPCB (JLCPCB makes them) with as many footprints as
-  section 6 decides. Packages can be mixed: e.g. a 3535-package violet next to Rebels. Every
+  section 6 decides: 14, in four packages (Rebel for 10, LUXEON C 2.0 × 2.0 mm for the 425 nm
+  violet and sky blue, Luminus SST-10 3.5 × 3.5 mm for the 405 nm violet, Cree XP-E2
+  3.45 × 3.45 mm for far-red). The research behind these checked that each has an electrically
+  neutral or isolated thermal pad. Every
   LED's thermal pad must be electrically neutral or tied to ground. MultiSpectLED learned this
   when the Luxeon IR LEDs' pads turned out to be tied to the anode.
 - More emitters make a bigger cluster. The current 39 mm 12° diffused optic is sized for 7
   Rebels. **Optics are the next design focus:** how the cluster mixes into the selenite with
   no colour fringes as the LED count grows.
 - Temperature: TMP117 on the LED board (section 3.3), with a hardware over-temperature cutoff.
-- Each LED channel needs its own anode and cathode wire: 2 per channel plus 4 for the I²C
+- Each LED channel needs its own anode and cathode wire: 2 per channel (28 for 14) plus 4 for the I²C
   sensor (3.3 V, GND, SDA, SCL; ALERT optional). Use locking connectors (e.g. 2 × 20-pin,
   1.25 mm), or put the drivers on the LED board itself and run only power and I²C. The
   second option is cleaner for 12+ channels, but puts the drivers' heat on the LED heatsink.
 
 ## 6. LED selection
 
-*Pending: the searches in `tools/spectral/select8.py` are running for 8–12 LEDs, with and
-without duplicate LEDs, and an expanded, datasheet-backed candidate list is being compiled. This
-section will compare boards on gamut, white-light fidelity (TM-30 Rf at 2700/4000/6500 K),
-spectral smoothness and brightness, and choose the LED count.*
+### 6.1 How it was chosen
 
-Findings so far, on the current 7-LED board ([full report](../../tools/spectral/out/current7/report.md)):
+`tools/spectral/select8.py` scored every board of 8 to 15 LEDs drawn from 15 candidates,
+16,384 boards in all. The candidates were the 10 Rebel colours of DS68, plus 5 datasheet-backed
+parts that fill gaps in the spectrum:
+
+- violets at 405 nm (Luminus SST-10-UV) and 425 nm (LUXEON C);
+- a sky blue (LUXEON C blue, 480–485 nm bin);
+- a 670 nm deep red (LUXEON C ES);
+- a far-red (Cree XP-E2, 730 nm).
+
+There are no narrow-band LEDs at 550–575, 600–610 or 680–690 nm in any family checked. Lime
+and PC amber, both phosphor-converted, are the only fill there.
+
+Each board was scored on:
+
+- its gamut;
+- its brightest white at 2700, 4000 and 6500 K;
+- the worst-case TM-30 Rf of fidelity-optimized whites at **≥ 500 lm** (about the most the
+  v1 board can make) and **≥ 800 lm**;
+- spectral smoothness: the RMS difference from blackbody or daylight, lower is smoother.
+
+The floors are absolute, so boards of different sizes compare fairly
+([tools README](../../tools/spectral/README.md#metrics)).
+
+### 6.2 How many LEDs
+
+![LED count](../../tools/spectral/out/x_channel_count.png)
+
+The top row is misleading on its own: at every size *some* board reaches the full 93% gamut,
+and some other board reaches 1,100+ lm. The bottom row shows the best single board that does
+everything at once: Rf ≥ 98 at 500 lm, at least 800 lm, then the largest gamut.
+
+| LEDs | gamut (visible, u′v′) | brightest white | Rf, whites ≥ 800 lm | smoothness |
+|---|---|---|---|---|
+| v1 (7) | 77.7% | 503 lm | can't reach 800 lm (Rf 77 at 500 lm) | 0.54 |
+| 8 (LEDC only) | 88.0% | 837 lm | 79 | 0.34 |
+| 10 | 92.4% | 926 lm | 95 | 0.36 |
+| 12 | 93.1% | 928 lm | 95 | 0.30 |
+| **14** | **93.1%** | **1,312 lm** | **98** | **0.22** |
+| 15 | 93.1% | 1,312 lm | 98 | 0.22 |
+
+(Full tables: [`x_channel_count.md`](../../tools/spectral/out/x_channel_count.md) and each
+size's `out/xN/report.md`.)
+
+- **8 LEDs, the S3 alone, would already beat v1 everywhere**, but each 8-LED board must trade:
+  - the widest-gamut 8-LED board (93%) makes only 265 lm of white;
+  - the brightest (1,100 lm) covers only 72% of visible chromaticities;
+  - the best compromise (88%, 837 lm) renders well at 500 lm but drops to Rf 79 near full
+    brightness.
+- **10–12 LEDs** reach the full gamut and Rf ≈ 95 at 800 lm.
+- **13–14 LEDs** add the brightness: ~1,300 lm while holding Rf 98, and the smoothest spectra.
+- **Nothing improves past 14.**
+
+That's the case for the PCA9685: it turns an 8-LED lamp that must choose between colour,
+fidelity and brightness into one that has all three.
+
+### 6.3 Recommended board: 14 LEDs
+
+The current 7 LEDs plus 7: PC amber, red-orange, red, 405 and 425 nm violets, sky blue and
+far-red. It's the "balanced" pick of the 14-LED search
+([report](../../tools/spectral/out/x14/report.md), whites and spectra in
+[`x14_balanced`](../../tools/spectral/out/x14_balanced/report.md)).
+
+| Channel | LED | Part | lm at 700 mA (model) | PWM |
+|---|---|---|---|---|
+| 1 | lime | LXML-PX02-0000 | 332 | LEDC |
+| 2 | PC amber | LXM2-PL01-0000 | 198 | LEDC |
+| 3 | green | LXML-PM01-0100 | 184 | LEDC |
+| 4 | amber | LXM5-PL01 | 171 | LEDC |
+| 5 | red-orange | LXM5-PH01 | 162 | LEDC |
+| 6 | cyan | LXML-PE01-0070 | 137 | LEDC |
+| 7 | red | LXM5-PD01 | 115 | LEDC |
+| 8 | sky blue | L1C1-BLU1000000000, CAT bin 50 (480–485 nm) | 87 | LEDC |
+| 9 | blue | LXML-PB01-0040 | 74 | PCA9685 |
+| 10 | deep red (660 nm) | LXM3-PD01 | 33 | PCA9685 |
+| 11 | royal blue | LXML-PR02-A900 | 30 | PCA9685 |
+| 12 | violet 425 nm | L1C1-VLT1000000000 | 8 | PCA9685 |
+| 13 | violet 405 nm | SST-10-UV-A130-G405-00 | 0.7 | PCA9685 |
+| 14 | far-red 730 nm | XPEBFR-L1-0000-00C01 | 0.5 | PCA9685 |
+
+The brightest LEDs get LEDC's 14-bit PWM, because their smallest duty step is the most visible
+when dimming. On the dim channels, the PCA9685's 12-bit step is a negligible amount of light.
+
+Simulated performance:
+
+- 93.1% of visible chromaticities and 99.0% of Rec.2020 (u′v′).
+- Fidelity whites at 2700/4000/6500 K: Rf 99, Ra 98–99, R9 97–99, 787–833 lm.
+- Brightest white: 1,312 lm.
+- **Bin spread:** across 20 random draws within every LED's wavelength bins (5th–95th
+  percentile), gamut stays at 92.0–93.0%, brightest white at 1,246–1,340 lm and Rf at
+  97.3–98.5. The result doesn't depend on lucky bins.
+- A close alternative swaps the Rebel deep red (660 nm) for the LUXEON C ES 670 nm. It has the
+  same gamut and brightness, and is a little smoother (0.22 vs 0.29). We keep the Rebel because
+  it is one fewer package and is already proven in v1.
+
+**Caveat on far-red and violets in whites:** the Rf-optimized whites run far-red at full duty.
+It is almost invisible (0.5 lm) and Rf barely notices it. That's ~1.3 W of input power (1.9 V × 0.67 A) for no measurable
+benefit, unless we want the far-red for its own sake (see open questions). The firmware's white
+table should add a small power penalty so near-invisible channels are only used when they help.
+
+### 6.4 The current 7-LED board
+
+Findings on the v1 board ([full report](../../tools/spectral/out/current7/report.md)):
 
 - **Gamut:** the hull covers 77.6% of all visible chromaticities (u′v′), 98.9% of Rec.2020
   (u′v′), and all of sRGB and of Pointer's gamut of real surface colours. Lime lies inside the
@@ -226,7 +335,7 @@ Findings so far, on the current 7-LED board ([full report](../../tools/spectral/
 
 ## 7. Firmware changes
 
-- `kN` = the chosen LED count; a new pin map and channel map; primaries from the simulator,
+- `kN = 14`; a new pin map and channel map (section 6.3); primaries from the simulator,
   later from spectrometer measurements (../micros/spectrometer).
 - A PWM HAL with two back ends, LEDC (channels 1–8) and PCA9685 (the rest). The flicker engine
   writes PCA9685 channels once per PWM period, only when they change.
@@ -234,20 +343,25 @@ Findings so far, on the current 7-LED board ([full report](../../tools/spectral/
 - Remove the 35% USB cap on this board, since the LEDs can't draw from USB. Keep the per-LED
   thermal ceilings until v2 has been measured.
 - INA228 power and TMP117 temperature: a measured power budget and an over-temperature cutoff.
-- Regenerate `white_table.h` for the new board (`gen_white_table.py --board ...`). With more
-  channels, the optimizer has more freedom: whites should get both brighter and better.
+- Regenerate `white_table.h` for the new board (`gen_white_table.py --board ...`), with a
+  brightness floor and a small power penalty (section 6.3 caveat). The simulation predicts
+  Rf ≈ 99 whites at ~800 lm, against Rf ≈ 94 at ~300 lm on v1.
 - Duty linearization per channel (section 4.4).
 
 ## 8. Open questions
 
-1. LED count and set (section 6).
+1. Confirm the 14-LED set (section 6.3). In particular: is far-red wanted for its own sake
+   (for example, near-infrared/photobiomodulation or plant experiments)? For colour alone it
+   adds nothing visible, and the 670 nm deep red or a spare channel could take its place.
 2. Power input: 5 V adapter or USB-C PD 20 V with an on-board 5 V buck (section 4.3)?
 3. Drivers on the controller board or on the LED board (section 5)?
 4. Drive current: 667 mA (same as v1) or 700 mA? The AlInGaP colours (amber, red) are rated
    700 mA DC, so 667 mA leaves a little margin.
-5. Measure the v1 LEDs with the spectrometer before choosing. The simulator takes measured
-   spectra (`from_measured_csv`), and the bin spread (cyan 490–515 nm, green 520–540 nm) is as
-   large as the differences between candidate boards.
+5. Measure the v1 LEDs, and samples of the new ones, with the spectrometer before ordering
+   the MCPCB. The simulator takes measured spectra (`from_measured_csv`). The 14-LED result
+   is robust to bin spread, but the new parts' spectra are still datasheet models (far-red's
+   FWHM is a guess).
+6. The 405 nm violet's forward-voltage headroom at 667 mA (section 4.2).
 
 [wroom]: https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf
 [pca]: https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf

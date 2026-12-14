@@ -11,7 +11,8 @@ backup/
 
 # Spectral tools
 tools/spectral/.venv/
-tools/spectral/out/*.log
+tools/spectral/out/*
+!tools/spectral/out/current7/
 
 # Local copies of vendor datasheets (linked from the docs, not redistributed)
 docs/datasheets/

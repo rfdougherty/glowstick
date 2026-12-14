@@ -64,9 +64,18 @@ been flashed to hardware since the white-table change.
   decision 2.
 - 8-LED board (S3 alone): a 9th channel with a white lifts worst-case Rf at ≥ 800 lm from 78.6
   to 96.4–98.0. Swapping a white in for one of the 8 always costs Rf, lumens or gamut.
-- A full 13–16-of-17 search (`w13`–`w16`) runs on psychengine. Its *balanced* pick breaks ties
-  on gamut and will never favour a white, so read `brightest`, `best_smooth` and the
-  brightness-vs-Rf front instead.
+- **13–16-of-17 search (`out/w13`–`w16`): the best 14-LED board now has a white.** Its *best
+  gamut* pick swaps amber and the 660 nm deep red for the 670 nm deep red and the 4000 K
+  white (`out/w14_best_gamut/`). Against the recommended 14, with the same channel count:
+  - gamut is the same, 93.1%;
+  - it is brighter: 1374 lm against 1312;
+  - its whites are smoother: 0.18 against 0.29 (mean over the three CCTs);
+  - Rf at ≥ 800 lm is 98.8, R9 99.
+
+  Under bin spread it ranges 92.0–93.1% and 1330–1402 lm, against 1246–1340 lm. It is the
+  new 14-LED candidate, and it keeps the ESP32 option open.
+- At 15–16 LEDs, every pick except *balanced* uses both whites. The brightest boards reach
+  1695 lm. Read `brightest`, `best_gamut` and `best_smooth`: *balanced* is a tie-break on gamut.
 - The server's `leds.toml` now has 17 LEDs: rerunning `run_x.sh` would overwrite `x8`–`x15`
   with a different pool. Use a new `--name` prefix.
 

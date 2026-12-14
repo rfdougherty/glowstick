@@ -26,6 +26,14 @@ The circuit includes a voltage regulator so a microcontroller can be powered by 
 
 I used a [Wemos S3 Mini](https://www.wemos.cc/en/latest/s3/s3_mini.html) for the microcontroller.
 
+### Next: controller v2
+
+A [design proposal](docs/design/controller-v2.md) for the next board replaces the linear drivers with PAM2804 buck LED drivers (one per LED, as in [MultiSpectLED](https://github.com/benkrasnow/MultiSpectLED)), puts a [XIAO ESP32-S3](https://files.seeedstudio.com/wiki/XIAO/Seeed_Studio_XIAO_ESP32-S3_Series_Datasheet-26.11.3.pdf) on the board through its castellated pads, and adds an eighth LED.
+
+### Spectral simulation
+
+[tools/spectral](tools/spectral/) models each LED's whole spectrum, not just its wavelength: it uses the peak or dominant wavelength and FWHM from the [LUXEON Rebel datasheet (DS68)](https://luxeonstar.com/wp-content/uploads/documentation/ds68.pdf), and the curves published in that datasheet for the phosphor-converted lime. From those it computes a board's colour gamut (CIE 1931 xy and 1976 u′v′ diagrams) and the colour rendering (TM-30 Rf/Rg, CIE Ra, R9) of its best white mixes, and it searches LED combinations for the 8-LED board. It also simulates what the current firmware mixes.
+
 ## Firmware
 
 The firmware (v0.2) is built with [PlatformIO](https://platformio.org/) on Arduino-ESP32 3.x (pioarduino), using the same patterns as the [thermosmart](../thermosmart) project: pure, unit-tested logic in `src/core/`, a Wi-Fi setup portal, a local web page and JSON API, and Home Assistant over MQTT discovery. The v0.1 Arduino sketch is kept in [archive/firmware-v0.1/](archive/firmware-v0.1/).
@@ -101,7 +109,8 @@ archive/        v0.1 Arduino sketch
 The LED channel order on the driver board is Cyan, Deep Red, Royal Blue, Blue, Lime, Green, Amber (GPIO 37, 5, 6, 7, 8, 9, 33). That was checked on the lamp, and it's mapped in `color::kHwChannel`. GPIO 10 reads a thermistor divider; it's reported (mV) but not yet used as a cutoff, because the divider's topology isn't documented. PWM is 500 Hz (the frequency the driver was validated at) with 14-bit resolution.
 
 TODO:
-- Measure the LED spectra and put real chromaticities and flux in the colour table
+- Measure the LED spectra and put real chromaticities and flux in the colour table (and feed them to [tools/spectral](tools/spectral/))
+- Replace the complementary-pair white with a fidelity-optimized white table: the simulation puts today's whites at Ra ≈ 50, slightly magenta, where the same LEDs can reach Rf ≈ 94 ([details](docs/design/controller-v2.md#6-led-selection))
 - Thermistor calibration and an over-temperature cutoff
 - More effects (e.g. weather-driven sky from Home Assistant's cloud cover)
 - Measure the flicker waveform with a photodiode; expose flicker to Home Assistant

@@ -8,3 +8,11 @@ backup/
 
 # OS cruft
 .DS_Store
+
+# Spectral tools
+tools/spectral/.venv/
+tools/spectral/out/*.log
+
+# Local copies of vendor datasheets (linked from the docs, not redistributed)
+docs/datasheets/
+tools/spectral/**/__pycache__/

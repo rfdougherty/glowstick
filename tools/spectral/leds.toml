@@ -1,0 +1,202 @@
+# LED candidate library for the glowstick spectral tools.
+#
+# Each entry is one LED type. Fields:
+#   part        manufacturer part number
+#   model       "ohno"     : Ohno (2005) narrow-band LED shape, S = (g + 2 g^5)/3 with
+#                            g = exp(-((wl - peak)/w)^2), w set so the FWHM is exact
+#               "template" : a digitized datasheet curve (data/luxeon_rebel_spd.csv), used
+#                            as-is (phosphor-converted LEDs, which no single peak describes)
+#   template    column of data/luxeon_rebel_spd.csv (template model; also used by
+#               `selftest.py` to check the ohno model against the published curve)
+#   wl_type     "peak" or "dominant": what `wl` and `wl_range` mean (DS68 Table 1 note 2:
+#               Deep Red and Royal Blue are binned by peak, everything else by dominant)
+#   wl          nominal wavelength (nm): the centre of the part's bin range unless noted
+#   wl_range    [min, max] of the part's bins (nm), for bin-spread sensitivity runs
+#   fwhm        spectral half-width (nm), DS68 Table 2
+#   flux        typical output at test_mA, in `unit` ("lm" or "mW"), DS68 Table 1
+#   vf          typical forward voltage (V), DS68 Table 3
+#   source      where the numbers came from
+#
+# Phosphor-converted entries (lime, pc_amber) list their datasheet colour-bin centre as
+# `xy_bin` (DS68 Table 8); selftest.py checks the template lands inside it.
+
+# ---------------------------------------------------------------- LUXEON Rebel Color Line (DS68)
+
+[royal_blue]
+part = "LXML-PR02-A900"
+model = "ohno"
+template = "royal_blue"
+wl_type = "peak"
+wl = 450.0          # A900 = peak bins 4 and 5 only
+wl_range = [445.0, 455.0]
+fwhm = 20.0
+flux = 1030.0
+unit = "mW"
+test_mA = 700
+vf = 2.90
+source = "DS68 Tables 1-3, 7b"
+
+[blue]
+part = "LXML-PB01-0040"   # README lists LXML-PB02, which DS68 doesn't cover; PB01 values assumed
+model = "ohno"
+template = "blue"
+wl_type = "dominant"
+wl = 472.5
+wl_range = [460.0, 485.0]
+fwhm = 20.0
+flux = 41.0
+unit = "lm"
+test_mA = 350
+vf = 2.95
+source = "DS68 Tables 1-3, 7a"
+
+[cyan]
+part = "LXML-PE01-0070"
+model = "ohno"
+template = "cyan"
+wl_type = "dominant"
+wl = 502.5
+wl_range = [490.0, 515.0]
+fwhm = 30.0
+flux = 76.0
+unit = "lm"
+test_mA = 350
+vf = 3.17
+source = "DS68 Tables 1-3, 7a"
+
+[green]
+part = "LXML-PM01-0100"
+model = "ohno"
+template = "green"
+wl_type = "dominant"
+wl = 530.0
+wl_range = [520.0, 540.0]
+fwhm = 30.0
+flux = 102.0
+unit = "lm"
+test_mA = 350
+vf = 3.21
+source = "DS68 Tables 1-3, 7a"
+
+[lime]
+part = "LXML-PX02-0000"
+model = "template"   # phosphor-converted: blue pump + broad phosphor, FWHM ~100 nm
+template = "lime"
+wl_type = "dominant"
+wl = 567.5           # Table 1 dominant 566-569 nm (the spectral peak is ~545 nm)
+wl_range = [566.0, 569.0]
+fwhm = 100.0
+flux = 184.0
+unit = "lm"
+test_mA = 350
+vf = 2.75
+xy_bin = [0.408, 0.537]   # centre of Table 8 bin A0
+source = "DS68 Tables 1-3, 8; Fig 1b"
+
+[amber]
+part = "LXM5-PL01"
+model = "ohno"
+template = "amber"
+wl_type = "dominant"
+wl = 590.0
+wl_range = [585.0, 595.0]
+fwhm = 20.0          # Table 2; the Fig 1a curve is narrower (~14 nm)
+flux = 95.0
+unit = "lm"
+test_mA = 350
+vf = 2.10
+source = "DS68 Tables 1-3, 7a"
+
+[pc_amber]
+part = "LXM2-PL01-0000"
+model = "template"   # phosphor-converted, FWHM ~80 nm
+template = "pc_amber"
+wl_type = "dominant"
+wl = 599.0           # Table 1 range 594-604
+wl_range = [594.0, 604.0]
+fwhm = 80.0
+flux = 110.0
+unit = "lm"
+test_mA = 350
+vf = 3.05
+xy_bin = [0.570, 0.425]   # centre of Table 8 bin 2
+source = "DS68 Tables 1-3, 8; Fig 1b"
+
+[red_orange]
+part = "LXM5-PH01"
+model = "ohno"
+template = "red_orange"
+wl_type = "dominant"
+wl = 615.0
+wl_range = [610.0, 620.0]
+fwhm = 20.0
+flux = 90.0
+unit = "lm"
+test_mA = 350
+vf = 2.10
+source = "DS68 Tables 1-3, 7a"
+
+[red]
+part = "LXM5-PD01"
+model = "ohno"
+template = "red"
+wl_type = "dominant"
+wl = 627.0           # bin 4 (620-630) is the common one; bin 5 runs to 645
+wl_range = [620.0, 645.0]
+fwhm = 20.0
+flux = 64.0
+unit = "lm"
+test_mA = 350
+vf = 2.10
+source = "DS68 Tables 1-3, 7a"
+
+[deep_red]
+part = "LXM3-PD01"
+model = "ohno"
+template = "deep_red"
+wl_type = "peak"
+wl = 660.0
+wl_range = [650.0, 670.0]
+fwhm = 20.0
+flux = 360.0
+unit = "mW"
+test_mA = 350
+vf = 2.10
+source = "DS68 Tables 1-3, 7b"
+
+# ---------------------------------------------------------------- outside DS68: VERIFY before use
+# Typical values for the LED class, not from a datasheet in this repo. Treat any result that
+# depends on them as provisional until the real part's datasheet is checked.
+
+[violet]
+part = "ELUA3535OGB-P0010U23240500-VD1M"   # the 405 nm part in ../MultiSpectLED
+model = "ohno"
+wl_type = "peak"
+wl = 405.0
+wl_range = [400.0, 410.0]
+fwhm = 15.0          # typical InGaN UV-A/violet; VERIFY
+flux = 1000.0        # mW, rough; VERIFY
+unit = "mW"
+test_mA = 700
+vf = 3.3
+source = "UNVERIFIED typical values"
+
+[far_red]
+part = "QBHP684-IR4BU"   # the 740 nm part in ../MultiSpectLED
+model = "ohno"
+wl_type = "peak"
+wl = 740.0
+wl_range = [730.0, 750.0]
+fwhm = 25.0          # typical AlGaAs far-red; VERIFY
+flux = 300.0         # mW, rough; VERIFY
+unit = "mW"
+test_mA = 700
+vf = 2.0
+source = "UNVERIFIED typical values"
+
+# ---------------------------------------------------------------- boards
+
+[boards.current7]
+description = "Current glowstick LED module (SP-02, 7 x Rebel)"
+leds = ["royal_blue", "blue", "cyan", "green", "lime", "amber", "deep_red"]
+drive_mA = 670   # 0.5 V / 0.75 ohm sense resistor

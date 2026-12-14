@@ -1,0 +1,137 @@
+# Handoff: controller v2 design (2026-12-14)
+
+State of the `controller-v2-design` branch when development moved from the Mac to a Linux box.
+Read this first; then [controller-v2.md](controller-v2.md) (the proposal) and
+[tools/spectral/README.md](../../tools/spectral/README.md) (the simulation tools).
+
+## Project goal and working rules
+
+- **Goal:** "the very best, deliberately over-engineered, full-spectrum, maximized gamut lamp
+  ever". Complexity is fine when it improves the light (gamut, spectral fidelity, brightness,
+  flicker precision); not for its own sake. Rank light quality above part count.
+- **Optimize three things together:** gamut, a smooth high-fidelity white (TM-30 Rf, R9), and
+  lumens. Never report a white without its brightness: a fidelity-only optimizer runs
+  near-invisible LEDs (far-red, violet) at full duty and produces "perfect" 10 lm whites.
+- **Stay focused on the optics.** The user chose a certified module over a bare chip for that
+  reason.
+- **Bench testing over USB:** flash the default `usb` PlatformIO env (duty capped at 0.35).
+  Use `lamp` only when the lamp is on its own supply. All 7 channels at 50% drew ~1.6 A.
+- **Datasheets:** link to them, don't commit them (`docs/datasheets/` is git-ignored).
+- **Real spectra:** the user's spectrometer project (`../micros/spectrometer/`) will measure
+  the LEDs. Prefer measured spectra (`glowspec.leds.from_measured_csv`) over the datasheet
+  models once they exist.
+
+## Done on this branch
+
+| Commit | What |
+|---|---|
+| 18c677d | `tools/spectral`: LED spectral models, gamut, TM-30/CRI, smoothness; v2 proposal draft |
+| e3da545 | Firmware: fidelity-optimized whites from a generated table (`src/core/white_table.h`) |
+| cafd0f6 | Proposal: WROOM-1U, hybrid LEDC + PCA9685 PWM, I²C sensors; brightness floors |
+| 19d8350 | 15-LED candidate library; absolute lumen floors; 8–15 LED search; 14-LED recommendation |
+| 8f68da7 | Proposal §3.4: original ESP32 (WROOM-32UE), all 14 channels on-chip |
+| b06be61 | Proposal §3.5: S3 + RP2040/RP2350 LED co-processor |
+
+Key results (proposal §6):
+
+- 14 LEDs: the current 7 plus PC amber, red-orange, red, 405 and 425 nm violets, sky blue and
+  far-red.
+- 93.1% of visible chromaticities (u′v′), against 77.7% for v1.
+- Whites at Rf ≈ 98–99 and up to 1,312 lm, against ~500 lm for v1.
+- Robust to bin spread. Nothing improves past 14 of the simulated candidates.
+- 8 LEDs on the S3 alone already beat v1, but have to trade gamut against brightness and
+  fidelity.
+
+Firmware: native tests 40/40 pass; `pio run -e lamp` and `-e usb` build. The firmware has not
+been flashed to hardware since the white-table change.
+
+## Open decisions (proposal §8)
+
+1. **LED PWM architecture:**
+   - S3 + PCA9685 (§3.2);
+   - original ESP32 alone (§3.4), capped at 14 channels by pins;
+   - S3 + RP2040/RP2350 co-processor (§3.5).
+
+   Claude's recommendation is the co-processor, if a second firmware is acceptable. Next to
+   that, the ESP32 is the simplest if 14 channels is final.
+2. Far-red: wanted for its own sake? For colour it adds nothing visible, and the white
+   optimizer runs it at full duty (~1.3 W).
+3. Power input: a 5 V adapter, or USB-C PD at 20 V with an on-board 5 V buck (recommended for
+   14 channels, ~31 W).
+4. Drivers on the controller board or on the LED board.
+5. Drive current: 667 or 700 mA.
+6. The 405 nm violet's V<sub>f</sub> headroom on a 5 V rail.
+
+## Next steps
+
+1. **Simulate high-CRI white LEDs.** This decides the PWM option: if a white earns a channel,
+   the ESP32 has no pins left for it. Candidates:
+   - Cree XP-G3 Broadcast **XPGDWT-Z1-B001-A0GE2**: 5700 K, CRI ≥ 95, vector SPD in
+     CLD-DS139;
+   - Luminus **SST-20-WH27 Gen 2**: 2700 K, CRI > 95, R9 > 50; the SPD is raster.
+
+   Digitize their spectra, add them to `leds.toml` (template model, like lime), and rerun the
+   search for 13–16 LEDs.
+2. Digitize the far-red (Cree CLD-DS56) SPD: its FWHM is currently a guess (25 nm).
+3. Add a small power penalty to `white_best`/`gen_white_table.py`, so near-invisible channels
+   are only used when they help.
+4. Optics: how a 14-emitter cluster mixes into the selenite without colour fringes. This is
+   the user's stated next design focus.
+5. Measure the v1 LEDs and samples of the new parts with the spectrometer.
+
+## Environment on Linux
+
+```bash
+# uv (Python) and PlatformIO
+curl -LsSf https://astral.sh/uv/install.sh | sh
+pipx install platformio          # or: uv tool install platformio
+cd tools/spectral && uv sync && uv run selftest.py   # expect 20 PASS
+cd ../.. && pio test -e native && pio run -e usb
+```
+
+- Serial port: on Linux the S3 shows up as `/dev/ttyACM0` (`/dev/tty.usbmodem101` on the
+  Mac). Add yourself to the `dialout` group (`uucp` on Arch), or install the PlatformIO udev rules, to flash
+  without sudo.
+- `extract_datasheet_spd.py` needs `pdftocairo` (poppler-utils) and a local copy of DS68:
+  luxeonstar.com returns 403 to scripts, so download it in a browser.
+
+### Search runs on psychengine (192.168.1.20, 16-core Ryzen)
+
+- The working copy is `~/glowstick-spectral/`, a copy of `tools/spectral` without `.venv`
+  and `out`. The full results (86 MB, including `results.csv` for every size) are in
+  `~/glowstick-spectral/out/x8 … x15`. Earlier runs that are now invalid are in `out/old/`.
+- Only summaries are committed (`out/x_channel_count.*`, `out/xN/report.md` and `pareto.png`,
+  and `out/x14_balanced/`). `tools/spectral/out/*` is git-ignored except `current7/`, so use
+  `git add -f` to commit new results.
+- Sync code: `rsync -a --exclude .venv --exclude out --exclude __pycache__
+  tools/spectral/ 192.168.1.20:glowstick-spectral/`. **Don't use `--delete`**: it removes the
+  run scripts (`run_x.sh`, `sweep_small.sh`) that live only on the server.
+- Pull results: `rsync -a 192.168.1.20:glowstick-spectral/out/x* tools/spectral/out/`.
+- Run time with `--jobs 30`: 8 LEDs (6,435 boards) ~90 min; 9 ~80 min; 10 ~60 min; 11
+  ~35 min; 12–15 a few minutes each.
+- **Killing jobs over ssh:** `pkill -f select8.py` also matches the remote shell running the
+  command, because the pattern is in its own command line, and kills your ssh session (exit
+  255). Use a bracketed pattern (`pkill -f "[s]elect8.py"`) and kill the wrapper script
+  before its workers. Otherwise the wrapper starts the next size.
+
+## LED datasheets found by the research (2026-12-13)
+
+| Part | Datasheet |
+|---|---|
+| LUXEON C colour (violet 425, blue/sky blue, lime, PC amber, deep/far red) | [DS144](https://otmm.lumileds.com/adaptivemedia/f5fbe66cb9d857d62d895f92b8d6be3cc5919925) |
+| LUXEON C ES colour (670 nm deep red, lime, mint) | [DS565](https://otmm.lumileds.com/adaptivemedia/42ef5f3e5a086530b792f1f74fab48a8f7cac801) |
+| LUXEON CZ colour | [DS198](https://otmm.lumileds.com/adaptivemedia/9c21449c25a32f401ecccf9de6d4fdd6bc8533af) |
+| Cree XP-E2 (far-red, PC amber, photo red) | [CLD-DS56](https://assets.cree-led.com/a/ds/x/XLamp-XPE2.pdf) |
+| Cree XP-G3 (far-red, high-CRI white) | [CLD-DS139](https://assets.cree-led.com/a/ds/x/XLamp-XPG3.pdf) |
+| Luminus SST-10-UV (405 nm) | [PDS-002674](https://download.luminus.com/datasheets/Luminus_SST-10-UV_Datasheet.pdf) |
+| Luminus SST-20-WH Gen 2 (high-CRI warm white) | [PDS-003367](https://download.luminus.com/datasheets/Luminus_SST-20-WH_Gen%202_Datasheet.pdf) |
+| OSRAM OSLON SSL 150 red-orange | [GA CSHPM1.23](https://look.ams-osram.com/m/23f26bbf0812a995/original/GA-CSHPM1-23.pdf) |
+| ESP32-S3-WROOM-1/1U | [Espressif](https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf) |
+| ESP32-WROOM-32E/32UE | [Espressif](https://www.espressif.com/sites/default/files/documentation/esp32-wroom-32e_esp32-wroom-32ue_datasheet_en.pdf) |
+| PCA9685 | [NXP](https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf) |
+| PAM2804 | [Diodes](https://www.diodes.com/assets/Datasheets/PAM2804.pdf) |
+
+Rejected because their thermal pads aren't neutral (anode and cathode pads only): Cree XQ-E,
+Nichia NVSU119C/NVSU233C, and Nichia Optisolis, which is also limited to 100 mA.
+
+No narrow-band parts exist at 550–575, 600–610 or 680–690 nm in the families checked.

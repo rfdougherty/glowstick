@@ -6,7 +6,8 @@ to white. Used to check the current 7-LED board and to choose LEDs for an 8-LED 
 ```bash
 cd tools/spectral
 uv run selftest.py                    # sanity checks (D65, Ra=100 for a blackbody, locus, bins...)
-uv run evaluate.py --firmware         # the current board, plus what today's firmware mixes
+uv run evaluate.py --firmware         # the current board, plus what firmware v0.2 mixed
+uv run gen_white_table.py             # regenerate src/core/white_table.h (5-10 min)
 uv run evaluate.py --leds royal_blue,blue,cyan,green,lime,amber,red_orange,deep_red --name my8
 uv run select8.py --bins 30           # search every 8-of-N board (~15 min on 8 cores)
 ```
@@ -58,10 +59,16 @@ They differ by at most 0.02 Δu′v′. The plotted curves are a single sample L
   (blackbody or CIE daylight) over 400–700 nm, at equal luminance. It measures how much the
   spectrum resembles a full-spectrum light, separately from how well it renders colour.
   `white_smooth` is the mix that minimizes it. Mixes can render colour well and still be spiky.
-- **Firmware** (`--firmware`, current board only): [`glowspec/firmware.py`](glowspec/firmware.py)
-  ports the mixer in `src/core/color.cpp`. It applies the firmware's duties to the modelled LED
-  spectra, which shows where the light really lands. The firmware mixes from its own xy table,
-  and the true LED chromaticities differ from it.
+- **Firmware v0.2 baseline** (`--firmware`, current board only):
+  [`glowspec/firmware.py`](glowspec/firmware.py) ports the old geometric mixer from
+  `src/core/color.cpp`. It applies that mixer's duties to the modelled LED spectra, which shows
+  where the light really landed: the mixer worked from its own xy table, and the true LED
+  chromaticities differ from it.
+- **Firmware white table**: [`gen_white_table.py`](gen_white_table.py) writes
+  `src/core/white_table.h`, which the firmware now uses. It holds the primaries (xy and lm from
+  the LED models) and `white_best` mixes from 1500 to 10000 K plus D65. Each CCT warm-starts
+  from its neighbour, so `mixKelvin()` can interpolate between rows. Regenerate it after the LEDs
+  are measured, or for a new board (`--board`).
 
 Uses [colour-science](https://www.colour-science.org/) for the CIE 1931 2° observer, CIE 13.3
 and TM-30-18.

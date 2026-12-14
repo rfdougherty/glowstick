@@ -204,11 +204,12 @@ def white_smooth(leds: list[Led], cct: float, B: np.ndarray | None = None) -> Wh
 
 
 def white_best(leds: list[Led], cct: float, metric: str = "Rf", starts: int = 4,
-               seed: int = 0) -> WhiteMix:
+               seed: int = 0, target: np.ndarray | None = None, w0: np.ndarray | None = None) -> WhiteMix:
     """Maximize a colour-rendering metric (Rf or Ra) with the chromaticity pinned to the
-    Planckian locus at `cct` (|Duv| <= 0.001, rounding)."""
+    Planckian locus at `cct`, or to `target` (xy) if given. `w0` (duties) warm-starts the
+    search; otherwise it starts from the smoothest mix."""
     B = _basis(leds)
-    tx, ty = target_xy(cct)
+    tx, ty = target_xy(cct) if target is None else target
     X, Y, Z = (B.T @ c for c in (XBAR, YBAR, ZBAR))
     S = X + Y + Z
     cons = [
@@ -223,7 +224,9 @@ def white_best(leds: list[Led], cct: float, metric: str = "Rf", starts: int = 4,
             return -colour.colour_rendering_index(sd)
         return -colour.colour_fidelity_index(sd, method="ANSI/IES TM-30-18")
 
-    w0 = white_smooth(leds, cct, B).duty
+    if w0 is None:
+        w0 = white_smooth(leds, cct, B).duty
+    w0 = np.clip(np.asarray(w0, float), 1e-6, None)
     w0 = w0 / (Y @ w0)
     rng = np.random.default_rng(seed)
     best = None

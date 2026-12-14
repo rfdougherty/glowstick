@@ -7,7 +7,8 @@
 //     locus, so it's much bigger than sRGB: deep red, cyan and royal blue are all well outside).
 //   * A target P is expressed as hue angle and saturation around a reference white W. The ray
 //     from W through P hits the gamut edge at E, between two adjacent primaries; E is that pair's
-//     mix. P is then a mix of E and a broad-spectrum white made from all seven LEDs.
+//     mix. P is then a mix of E and the lamp's white, a mix of the LEDs chosen for colour
+//     rendering (tools/spectral/gen_white_table.py, white_table.h).
 //   * Mixing is linear in "S" = X+Y+Z, so all of that is exact, cheap and has no iteration.
 //
 // Everything here uses the LOGICAL order (spectral, short to long wavelength). The driver
@@ -54,12 +55,14 @@ Chan mixXy(Xy target);
 // Saturation-based mix: hue direction as an xy point (any point on the desired hue ray), and
 // saturation 0 (white) .. 1 (gamut edge). Lets "100% saturation" mean the LEDs' full gamut.
 Chan mixHueSat(Xy hueDir, float sat);
-// The all-LED white mix at W (duties, max = 1).
+// The lamp's white at W (D65; duties, max = 1), optimized for colour rendering.
 Chan white();
 
 // Home Assistant colour inputs.
 Chan mixHs(float hueDeg, float satPct);  // HA hs: sat 100% = this lamp's gamut edge
-Chan mixKelvin(float k);                 // black body, 1000..20000 K
+// Black body, 1000..20000 K. From 1500 to 10000 K: the generated whites, which maximize colour
+// rendering (TM-30 Rf ~94 on the current LEDs); outside that, a geometric mix.
+Chan mixKelvin(float k);
 Xy planckXy(float kelvin);
 Xy srgbToXy(float r, float g, float b);  // gamma-encoded sRGB 0..1
 

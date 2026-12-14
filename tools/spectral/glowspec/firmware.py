@@ -1,6 +1,8 @@
-"""Python port of the firmware's colour mixer (src/core/color.cpp), to simulate what the lamp
-emits today. The firmware mixes in chromaticity from its own primaries table; the light that
-comes out is set by the real LED spectra, so the two can disagree."""
+"""Python port of the firmware v0.2 colour mixer (src/core/color.cpp at ac20fdb, before the
+generated white table), kept as the baseline the optimized whites are compared against. That
+mixer worked in chromaticity from a hand-typed primaries table; the light that comes out is set
+by the real LED spectra, so the two disagreed. The firmware now takes its primaries and whites
+from white_table.h (gen_white_table.py)."""
 
 from __future__ import annotations
 

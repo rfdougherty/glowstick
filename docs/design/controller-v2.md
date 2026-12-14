@@ -161,13 +161,15 @@ Findings so far, on the current 7-LED board ([full report](../../tools/spectral/
   hull, so it adds brightness and spectral fill but no gamut.
 - **White light can be very good:** mixed for fidelity, the 7 LEDs reach TM-30 Rf ≈ 94, Ra ≈ 95,
   R9 85–95 at 2700, 4000 and 6500 K.
-- **The firmware's whites are not:** applied to the modelled LED spectra, the firmware's
+- **Firmware v0.2's whites were not:** applied to the modelled LED spectra, the v0.2
   `white()` and `mixKelvin()` land 0.004–0.009 below the Planckian locus (a magenta tint) and
   render poorly: Ra 45–53, R9 −140 to −225 at 2700 K, 6500 K and "white". The cause is
   the 6-direction complementary-pair white. It saturates deep red and starves lime. The
   firmware's xy table also puts cyan at (0.030, 0.500), but the modelled cyan is at
-  (0.077, 0.540). This is independent of the hardware: a precomputed, fidelity-optimized
-  white table (duty vectors from `white_best`, interpolated by CCT) would fix it on v1 too.
+  (0.077, 0.540). This didn't need new hardware. The firmware now uses a generated table
+  (`src/core/white_table.h`, from `tools/spectral/gen_white_table.py`): primaries computed from
+  the LED models, and fidelity-optimized whites from 1500 to 10000 K, with TM-30 Rf 92–94
+  throughout (simulated) and D65 at Rf 94 / Ra 96.
 
 ![current gamut](../../tools/spectral/out/current7/gamut.png)
 
@@ -178,7 +180,7 @@ Findings so far, on the current 7-LED board ([full report](../../tools/spectral/
 - Remove the 35% USB cap on this board, since the LEDs can't draw from USB. Keep the per-LED
   thermal ceilings until v2 has been measured.
 - Read the rail sense (D10) and the NTC (D2), with an over-temperature cutoff.
-- Replace the complementary-pair white with a fidelity-optimized white table.
+- Regenerate `white_table.h` for the 8-LED board (`gen_white_table.py --board ...`).
 - Duty linearization per channel (section 4.4).
 
 ## 8. Open questions

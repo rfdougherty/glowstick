@@ -47,7 +47,7 @@ def evaluate(leds, name, title, drive_mA, firmware=False, best_metric="Rf", out_
         assert order == [l.key for l in leds], "firmware port expects the current7 order"
         fw.append(M.white_from_duty(leds, mx.white(), "firmware white()"))
         for cct in CCTS:
-            fw.append(M.white_from_duty(leds, mx.mix_kelvin(cct), f"firmware mixKelvin({cct})"))
+            fw.append(M.white_from_duty(leds, mx.mix_kelvin(cct), f"fw v0.2 mixKelvin({cct})"))
 
     extra = {f"fw {w.objective.split('(')[-1].rstrip(')') if 'Kelvin' in w.objective else 'white'}": np.array([w.q['x'], w.q['y']]) for w in fw}
     plots.gamut_figure(leds, out / "gamut.png", title, extra_xy=extra or None)
@@ -55,7 +55,7 @@ def evaluate(leds, name, title, drive_mA, firmware=False, best_metric="Rf", out_
     tc = {l.key: templates()[l.template] for l in leds if l.template and l.model == "ohno"}
     plots.spectra_figure(leds, whites, out / "spectra.png", title + ": LED spectra and best white mixes", tc)
     if fw:
-        plots.spectra_figure(leds, fw, out / "spectra_firmware.png", title + ": what the firmware mixes today")
+        plots.spectra_figure(leds, fw, out / "spectra_firmware.png", title + ": what firmware v0.2 mixed (before the white table)")
 
     L = [f"# {title}", "", f"Drive current {drive_mA} mA per LED (datasheet output scaled with droop).", "",
          "## LEDs", "",
@@ -91,7 +91,7 @@ def main():
     ap.add_argument("--leds", help="comma-separated LED keys (overrides --board)")
     ap.add_argument("--name")
     ap.add_argument("--drive-mA", type=float)
-    ap.add_argument("--firmware", action="store_true", help="also simulate the firmware's mixes (current7 only)")
+    ap.add_argument("--firmware", action="store_true", help="also simulate firmware v0.2's mixes (current7 only)")
     ap.add_argument("--metric", default="Rf", choices=["Rf", "Ra"])
     a = ap.parse_args()
     lib, boards = load_library()

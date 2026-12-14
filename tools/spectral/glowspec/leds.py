@@ -29,12 +29,16 @@ XY_E = np.array([1 / 3, 1 / 3])  # equal-energy white, reference for dominant wa
 
 @lru_cache
 def templates() -> dict[str, np.ndarray]:
-    """Digitized datasheet curves, peak-normalized, on WL (zero outside 400..800 nm)."""
-    path = ROOT / "data" / "luxeon_rebel_spd.csv"
-    lines = [l for l in path.read_text().splitlines() if not l.startswith("#")]
-    names = lines[0].split(",")[1:]
-    data = np.array([[float(v) for v in l.split(",")] for l in lines[1:]])
-    return {n: np.interp(WL, data[:, 0], data[:, i + 1], left=0, right=0) for i, n in enumerate(names)}
+    """Digitized datasheet curves, peak-normalized, on WL (zero outside each file's range):
+    luxeon_rebel_spd.csv (DS68 colours, 400..800 nm) and white_spd.csv (high-CRI whites,
+    380..780 nm). Each file is written by its own extractor, so they stay separate."""
+    out = {}
+    for fname in ("luxeon_rebel_spd.csv", "white_spd.csv"):
+        lines = [l for l in (ROOT / "data" / fname).read_text().splitlines() if not l.startswith("#")]
+        names = lines[0].split(",")[1:]
+        data = np.array([[float(v) for v in l.split(",")] for l in lines[1:]])
+        out |= {n: np.interp(WL, data[:, 0], data[:, i + 1], left=0, right=0) for i, n in enumerate(names)}
+    return out
 
 
 def ohno(peak: float, fwhm: float) -> np.ndarray:

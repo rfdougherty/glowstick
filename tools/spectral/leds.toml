@@ -233,6 +233,45 @@ test_mA = 350
 vf = 1.88
 source = "Cree CLD-DS56 REV 25B (FWHM assumed 25 nm: not stated)"
 
+# ---------------------------------------------------------------- high-CRI whites (phosphor)
+# Luminus SST-20-WH Gen 2 (PDS-003367 Rev 06): CRI > 95, R9 > 50, 3.5 x 3.5 mm, electrically
+# isolated thermal path (p1). Spectra traced from the p8 raster plot (extract_raster_spd.py ->
+# data/white_spd.csv). The family stops at 4000 K.
+# Flux is the minimum of the higher orderable bin at 350 mA, Tj = 85 C (p2). A white has no
+# wavelength bin: wl is just the spectral peak and wl_range is degenerate (no bin-spread draws).
+# The traced curves land at 2640 K / Duv -0.004 and 3860 K / -0.002 (Ra 97/98, R9 84/96).
+# Not modelled: the Cree XP-G3 Broadcast 5700 K (XPGDWT-Z1-B001-A0GE2, 95 CRI). CLD-DS139
+# Rev 21B plots only the 70/80 CRI whites, not the Broadcast part. Other cool high-CRI parts
+# haven't been searched yet.
+
+[white_2700]
+part = "SST-20-WH27-A2-B4272"
+model = "template"
+template = "sst20_2700"
+wl_type = "peak"
+wl = 636.0
+wl_range = [636.0, 636.0]
+fwhm = 145.0                # 50% span 545-690 nm (display only)
+flux = 114.0                # bin B4 minimum
+unit = "lm"
+test_mA = 350
+vf = 2.7
+source = "Luminus SST-20-WH Gen 2 PDS-003367 Rev 06 (p2, p6, p8)"
+
+[white_4000]
+part = "SST-20-WH40-A2-B7402"
+model = "template"
+template = "sst20_4000"
+wl_type = "peak"
+wl = 624.0
+wl_range = [624.0, 624.0]
+fwhm = 244.0                # 50% span 444-688 nm (display only)
+flux = 135.0                # bin B7 minimum
+unit = "lm"
+test_mA = 350
+vf = 2.7
+source = "Luminus SST-20-WH Gen 2 PDS-003367 Rev 06 (p2, p6, p8)"
+
 # ---------------------------------------------------------------- boards
 
 [boards.current7]

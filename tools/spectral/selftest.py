@@ -48,6 +48,12 @@ for k, l in lib.items():
         p = xy(l.spd())
         dist = np.hypot(*(p - l.xy_bin))
         check(f"{k}: datasheet curve lands in its Table 8 colour bin", dist < 0.02, f"xy {p.round(4)} vs {l.xy_bin}, d={dist:.4f}")
+    if k.startswith("white_"):  # traced high-CRI whites: datasheet CRI > 95 (±2), R9 > 50, nominal CCT
+        q = M.quality(l.spd())
+        nominal = float(k.split("_")[1])
+        ok = q["Ra"] > 93 and q["R9"] > 50 and abs(q["cct"] - nominal) < 250 and abs(q["duv"]) < 0.006
+        check(f"{k}: traced curve meets its datasheet spec", ok,
+              f"CCT {q['cct']:.0f} K, Duv {q['duv']:+.4f}, Ra {q['Ra']:.1f}, R9 {q['R9']:.0f}, Rf {q['Rf']:.1f}")
 
 tri = M.REC2020[::-1]  # clockwise on purpose: clip() must handle either winding
 check("coverage of a gamut by itself = 1", abs(M.coverage(M.REC2020, tri) - 1) < 1e-9)

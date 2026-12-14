@@ -45,6 +45,31 @@ Key results (proposal §6):
 Firmware: native tests 40/40 pass; `pio run -e lamp` and `-e usb` build. The firmware has not
 been flashed to hardware since the white-table change.
 
+## High-CRI whites (2026-12-14, `compare_whites.py`, `out/whites/report.md`)
+
+- Modelled: Luminus SST-20-WH Gen 2 at 2700 K and 4000 K (CRI > 95, R9 > 50, electrically
+  isolated thermal path), traced from the datasheet's raster plot (`extract_raster_spd.py`).
+  The traced curves give 2640 K / Ra 97 / R9 84 and 3860 K / Ra 98 / R9 96. Their flux is the
+  85 °C minimum bin, against 25 °C typical for the Rebels, so their lumens are understated.
+- **Not modelled:** the Cree XP-G3 Broadcast 5700 K. CLD-DS139 has no spectrum for it (only the
+  70/80 CRI whites), contrary to what these notes said before. No cool high-CRI white is in the
+  library yet.
+- 14-LED board: TM-30 Rf is unchanged (~99; differences of ±0.3 are optimizer noise). Each
+  white adds ~200 lm (1312 → 1474–1533 lm worst case; both: 1695 lm) and makes the whites
+  smoother (6500 K: 0.17 → 0.11).
+- Controls (any 15th LED): a second lime gives *more* lumens (1666 lm) but no smoothness; the
+  670 nm deep red gives almost the same smoothness (0.13) but no lumens. Only a white gives both.
+- A white instead of far-red keeps 14 channels: +160–220 lm and smoother, for −3.5 points of
+  gamut (93.1 → 89.6% of visible, all of it near-invisible deep red). This bears on open
+  decision 2.
+- 8-LED board (S3 alone): a 9th channel with a white lifts worst-case Rf at ≥ 800 lm from 78.6
+  to 96.4–98.0. Swapping a white in for one of the 8 always costs Rf, lumens or gamut.
+- A full 13–16-of-17 search (`w13`–`w16`) runs on psychengine. Its *balanced* pick breaks ties
+  on gamut and will never favour a white, so read `brightest`, `best_smooth` and the
+  brightness-vs-Rf front instead.
+- The server's `leds.toml` now has 17 LEDs: rerunning `run_x.sh` would overwrite `x8`–`x15`
+  with a different pool. Use a new `--name` prefix.
+
 ## Open decisions (proposal §8)
 
 1. **LED PWM architecture:**
@@ -64,14 +89,9 @@ been flashed to hardware since the white-table change.
 
 ## Next steps
 
-1. **Simulate high-CRI white LEDs.** This decides the PWM option: if a white earns a channel,
-   the ESP32 has no pins left for it. Candidates:
-   - Cree XP-G3 Broadcast **XPGDWT-Z1-B001-A0GE2**: 5700 K, CRI ≥ 95, vector SPD in
-     CLD-DS139;
-   - Luminus **SST-20-WH27 Gen 2**: 2700 K, CRI > 95, R9 > 50; the SPD is raster.
-
-   Digitize their spectra, add them to `leds.toml` (template model, like lime), and rerun the
-   search for 13–16 LEDs.
+1. **High-CRI whites:** the warm and neutral ones are simulated (see above). Still to do: read
+   the `w13`–`w16` search results, and find a cool (5000–6500 K) high-CRI white with a
+   published spectrum. The XP-G3 Broadcast has none.
 2. Digitize the far-red (Cree CLD-DS56) SPD: its FWHM is currently a guess (25 nm).
 3. Add a small power penalty to `white_best`/`gen_white_table.py`, so near-invisible channels
    are only used when they help.

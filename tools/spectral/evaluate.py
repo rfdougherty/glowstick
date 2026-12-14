@@ -30,7 +30,7 @@ def fmt_q(w: M.WhiteMix) -> str:
             + " ".join(f"{d:.2f}" for d in w.duty) + " |")
 
 
-def evaluate(leds, name, title, drive_mA, firmware=False, best_metric="Rf", out_root=None):
+def evaluate(leds, name, title, drive_mA, firmware=False, best_metric="Rf", out_root=None, lm_frac=None):
     out = (out_root or ROOT / "out") / name
     out.mkdir(parents=True, exist_ok=True)
     leds = [l.at(drive_mA) for l in leds]
@@ -38,8 +38,8 @@ def evaluate(leds, name, title, drive_mA, firmware=False, best_metric="Rf", out_
 
     whites = []
     for cct in CCTS:
-        whites.append(M.white_best(leds, cct, best_metric))
-    smooth = [M.white_smooth(leds, cct) for cct in CCTS]
+        whites.append(M.white_best(leds, cct, best_metric, lm_frac=lm_frac))
+    smooth = [M.white_smooth(leds, cct, lm_frac=lm_frac) for cct in CCTS]
     fw = []
     if firmware:
         mx = Mixer()
@@ -93,6 +93,8 @@ def main():
     ap.add_argument("--drive-mA", type=float)
     ap.add_argument("--firmware", action="store_true", help="also simulate firmware v0.2's mixes (current7 only)")
     ap.add_argument("--metric", default="Rf", choices=["Rf", "Ra"])
+    ap.add_argument("--lm-frac", type=float, default=None,
+                    help="keep whites at least this fraction of the brightest possible (e.g. 0.6)")
     a = ap.parse_args()
     lib, boards = load_library()
     if a.leds:
@@ -104,7 +106,7 @@ def main():
         b = boards[a.board]
         keys, name, title = b["leds"], a.name or a.board, b["description"]
         drive = a.drive_mA or b.get("drive_mA", 700)
-    evaluate([lib[k] for k in keys], name, title, drive, a.firmware, a.metric)
+    evaluate([lib[k] for k in keys], name, title, drive, a.firmware, a.metric, lm_frac=a.lm_frac)
 
 
 if __name__ == "__main__":

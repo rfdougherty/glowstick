@@ -1,20 +1,28 @@
 # Glowstick controller v2: design proposal
 
-**Status:** draft for discussion (2026-12-13). The LED choice in section 6 waits on the
-simulation results in [`tools/spectral`](../../tools/spectral/).
+**Status:** draft for discussion (2026-12-13). The LED count and choice in section 6 wait on
+the simulation results in [`tools/spectral`](../../tools/spectral/).
+
+**Goal:** the best full-spectrum, widest-gamut lamp we can build. It is deliberately
+over-engineered: we accept complexity that improves the light (gamut, spectral fidelity,
+brightness, flicker precision). We don't add complexity that leaves the light unchanged.
 
 ## 1. Summary
 
-- **Microcontroller:** the [Seeed XIAO ESP32-S3][xiao] replaces the Wemos S3 Mini. The XIAO is
-  soldered flat to the controller board through its castellated edge pads.
-- **LED drivers:** eight [PAM2804][pam] synchronous buck constant-current drivers, one per LED,
-  as in Ben Krasnow's [MultiSpectLED](https://github.com/benkrasnow/MultiSpectLED). They replace
-  the seven linear MOSFET current sinks.
-- **LEDs:** an eighth channel, with the set chosen by the gamut and colour-rendering simulation
-  (section 6).
-- **Power:** the LEDs run from a dedicated 5 V supply, and USB powers only the logic. A USB
-  port can then never be overloaded, so the "35% on USB" firmware build is no longer needed
-  on this board.
+- **Microcontroller:** an Espressif [ESP32-S3-WROOM-1U-N16R2][wroom] module on our own board,
+  replacing the Wemos S3 Mini. The module is certified, has a U.FL antenna connector and plenty
+  of GPIO.
+- **LED channels:** 8 or more. The 8 main LEDs use the S3's LEDC peripheral at 14-bit/500 Hz.
+  Any extra LEDs use a [PCA9685][pca] 16-channel 12-bit PWM controller, clocked from the S3 so
+  its PWM stays in lockstep with the LEDC channels (section 3.2).
+- **LED drivers:** one [PAM2804][pam] synchronous buck constant-current driver per LED, as in Ben
+  Krasnow's [MultiSpectLED](https://github.com/benkrasnow/MultiSpectLED). These replace the
+  linear MOSFET current sinks.
+- **Sensing:** the I²C bus carries an LED-rail power monitor and a precision temperature sensor
+  on the LED board. The firmware then limits power and temperature from measurements, not
+  from estimates based on duty.
+- **Power:** the LEDs run only from the DC input, never from USB, so plugging in USB to program
+  the board can't overload a port.
 
 ## 2. Why change
 
@@ -25,46 +33,73 @@ What's wrong with the v1 board, from the [README](../../README.md#measurements) 
 | Linear current sinks drop (V<sub>supply</sub> − V<sub>f</sub>) × I in a MOSFET and a 0.75 Ω resistor | A red or amber channel wastes ~1.9 W of its 3.35 W: about 42% efficient. The MOSFETs reach 62–65 °C at 50% duty, so amber and deep red are capped at 75% and lime at 90% | The buck regulates current at 85–93%. Each IC dissipates ~0.15 W (section 4.3) |
 | No pull-downs on the gate drive | LEDs flash while the MCU resets or is unplugged | A 100 kΩ pull-down on every EN pin |
 | MCU on headers, TO-220 parts, through-hole | Big board and hand assembly | One SMT board (target ~45 × 35 mm, to be confirmed in layout), assembled by JLCPCB/PCBWay |
-| 7 PWM channels | A gap between amber (590 nm) and deep red (660 nm), which hurts red rendering and full-spectrum mixes | 8 channels: ESP32-S3 LEDC has exactly 8 |
+| 7 PWM channels | A gap between amber (590 nm) and deep red (660 nm), which hurts red rendering and full-spectrum mixes | 8 channels on LEDC (all the S3 has), plus up to 16 more on a PCA9685 |
+| Module on headers with 11 usable GPIO | No pins left for more channels, sensors or a synchronised PWM clock | WROOM-1U on the board, with ~30 GPIO to spare |
 
-## 3. Microcontroller: XIAO ESP32-S3
+## 3. Microcontroller: ESP32-S3-WROOM-1U-N16R2
 
-From the [XIAO ESP32-S3 Series datasheet][xiao] (v26.11.3):
+From the [ESP32-S3-WROOM-1/1U datasheet][wroom] (v1.8):
 
-- 21 × 17.8 mm module with ESP32-S3R8, 8 MB PSRAM, 8 MB flash, native USB-C, and a
-  battery charger we won't use.
-- **11 GPIO (D0–D10) on castellated edge pads** at 2.54 mm pitch, plus 5V/VBUS, 3V3 and GND.
-  Section 7.3 of the datasheet gives the pad dimensions; use the Standard footprint, not the Plus one. Only the edge pads need to be soldered: nothing in
-  this design uses the bottom pads (JTAG, BOOT, battery).
-- **Antenna:** an external 2.4 GHz FPC antenna on a U.FL connector (in the retail package).
-  It must sit away from the heatsink and metal enclosure parts: stick it to the inside of the
-  enclosure wall, not the heatsink.
-- **Power input** (datasheet §4.3.1): the board can take an external regulated 5 V on the VBUS
-  pin *only through a series Schottky diode* (anode at the supply, cathode at VBUS). The diode
-  stops the supply back-feeding the USB host when both are connected. Never feed 3V3 from
-  outside.
-- **VBUS is not a power bus for the LEDs.** Seeed load-tested the VBUS pad to just 2.3 A for
-  under 10 s, with a 0.25 V drop and a temperature rise. The LED rail must come straight from
-  the DC input and never pass through the module.
+- 18.0 × 19.2 × 3.2 mm castellated module. Up to 36 GPIO, 3.0–3.6 V supply. The supply must
+  deliver at least 0.5 A.
+- **Variant: N16R2** (16 MB quad flash, 2 MB quad PSRAM). Every variant with octal PSRAM (R8,
+  R16V) is rated only to **65 °C ambient**, and those variants also lose IO35–37 to the PSRAM.
+  N16R2 is rated to 85 °C, which matters inside a lamp. The firmware uses 16.5% of internal
+  RAM today and needs no PSRAM, so 2 MB is headroom. 16 MB flash covers OTA and the web page.
+- **Antenna:** U.FL. To stay within the module's certification, the external antenna must not
+  exceed 2.33 dBi gain. Mount it away from the heatsink and metal enclosure parts.
+- **EN:** 10 kΩ / 1 µF RC delay, as Espressif recommends, plus a reset button. BOOT (IO0)
+  button.
+- **USB:** native USB on IO19/IO20 to a USB-C connector, for programming, the serial console
+  and JTAG. No USB-UART chip is needed.
+- **Strapping pins** IO0, IO3, IO45 and IO46 stay off the LED channels.
 
 ### 3.1 Pin map
 
-| XIAO pin | GPIO | Function | Why this pin |
+| Module pin | GPIO | Function | Notes |
 |---|---|---|---|
-| D0 | 1 | LED 1 EN | ADC-capable but not needed; no output at boot |
-| D1 | 2 | LED 2 EN | " |
-| D3 | 4 | LED 3 EN | " |
-| D4 | 5 | LED 4 EN | " |
-| D5 | 6 | LED 5 EN | " |
-| D8 | 7 | LED 6 EN | " |
-| D9 | 8 | LED 7 EN | " |
-| D7 | 44 | LED 8 EN | U0RXD: an input during boot, so the pull-down holds it low |
-| D2 | 3 | NTC thermistor on the LED board (ADC1_CH2) | ADC1 (ADC2 conflicts with Wi-Fi). GPIO3 is a strapping pin only for JTAG source selection, which is unused |
-| D10 | 9 | LED-rail voltage sense, divider 10k/10k (ADC1_CH8) | lets the firmware tell when the 5 V LED supply is missing or sagging |
-| D6 | 43 | spare / debug UART TX | U0TXD prints the ROM boot log, so it can't drive an LED |
+| 4–11 | IO4, IO5, IO6, IO7, IO15, IO16, IO17, IO18 | LED 1–8 EN (LEDC, 14-bit) | One contiguous run on one edge, so the 8 PWM lines route together. 100 kΩ pull-down on each |
+| 39 | IO1 | I²C SDA | Shared by the PCA9685, the INA228 and the TMP117. 2.2 kΩ pull-ups |
+| 38 | IO2 | I²C SCL | |
+| 32 | IO39 | PCA9685 EXTCLK | CLK_OUT3 (datasheet pin table). Divider and source options still to confirm in the ESP32-S3 technical reference manual |
+| 35 | IO42 | PCA9685 OE (active low) | 10 kΩ pull-up: outputs disabled until the firmware has configured them |
+| 18 | IO10 | INA228 ALERT | over-power or under-voltage interrupt |
+| 19 | IO11 | TMP117 ALERT | over-temperature interrupt, can also cut power in hardware (section 5) |
+| 13–14 | IO19, IO20 | USB D−/D+ | |
+| 27 | IO0 | BOOT button | strapping |
+| 36–37 | RXD0, TXD0 | debug header | UART0 |
+| — | IO12–14, IO21, IO38, IO40, IO41, IO47, IO48 | spare | e.g. a local button or encoder |
 
-Avoid D6 for LEDs. ESP32-S3's LEDC peripheral has 8 channels, so all eight LEDs get hardware
-PWM at the current 500 Hz / 14-bit setting.
+### 3.2 More than 8 channels: hybrid PWM
+
+The ESP32-S3 has exactly 8 LEDC channels. We don't use MCPWM or software PWM for LEDs.
+Channels beyond 8 come from a [PCA9685][pca] (NXP, rev 4, 2015):
+
+| PCA9685 property | Value (datasheet) | Effect for us |
+|---|---|---|
+| Channels, resolution | 16, 12-bit (4096 steps) | 4× coarser than LEDC's 14-bit. Put the LEDs that dim deepest (night light, sunrise) on LEDC |
+| PWM frequency | 24–1526 Hz via a prescaler; internal 25 MHz oscillator (typical; no tolerance given) | set to ~500 Hz, the PAM2804's recommended dimming frequency |
+| External clock | EXTCLK pin, DC–50 MHz | driven from the S3 (IO39), so the PCA9685's PWM is frequency-locked to the S3 and the flicker engine |
+| Glitch-free updates | new ON/OFF values take effect at the end of the current PWM cycle; outputs change on I²C STOP (default) or ACK | no partial pulses when the duty changes |
+| Phase per channel | each channel has its own ON count | staggers the extra drivers' turn-on edges across the period, spreading input current |
+| Power-up | outputs LOW at power-on reset; OE high disables them | no flash at boot or while programming |
+| Supply, I²C | 2.3–5.5 V; I²C up to 1 MHz (Fm+) | runs from 3.3 V |
+
+**Flicker.** The flicker engine updates every 1 ms. Writing all 16 PCA9685 channels takes about
+70 bytes, ≈1.5 ms at 400 kHz I²C, so the firmware writes only the channels that changed, and
+only once per PWM period (2 ms at 500 Hz). With EXTCLK from the S3, that period is known and
+fixed, so LEDC and PCA9685 channels flicker in phase. On its free-running oscillator, the
+PCA9685 would apply updates at an unknown point within its cycle: up to ~8% phase jitter on a
+40 Hz sine.
+
+### 3.3 Sensors on I²C
+
+- **INA228** (or similar) shunt monitor on the LED 5 V rail: voltage, current and power. The
+  firmware's power budget then uses measured watts, not a model, and can see a sagging
+  adapter.
+- **TMP117** (or similar) on the LED board, beside the LEDs. Its ALERT pin can also gate the
+  PCA9685 OE and an enable on the LED rail, so an over-temperature cuts the LEDs even if the
+  firmware hangs.
 
 ## 4. LED drivers: PAM2804 buck, one per LED
 
@@ -95,8 +130,9 @@ From the [PAM2804 datasheet][pam] (Diodes DS36403 rev 3-2):
 | Series R on EN | 100 Ω | damps ringing on the PWM line |
 
 Layout: the datasheet's checklist applies (short, wide VIN/SW/GND; FB taken straight from
-R<sub>S</sub>). Keep each switching loop small, and keep the eight inductors away from the
-antenna.
+R<sub>S</sub>). Keep each switching loop small, and keep the inductors away from the antenna
+cable. Driver channels 1–8 take EN from LEDC, the rest from the PCA9685 outputs, which have
+totem-pole outputs (25 mA sink, 10 mA source at 5 V) and drive EN directly.
 
 ### 4.2 Headroom
 
@@ -113,17 +149,28 @@ P ≈ I²·(V<sub>o</sub>·R<sub>H</sub> + (V<sub>in</sub>−V<sub>o</sub>)·R<s
 ≈ 0.16 W at V<sub>o</sub> = 2.2–3.3 V. That's under half the 0.4 W limit, but give each IC a
 ground pour with vias.
 
-All eight LEDs at 667 mA, average V<sub>f</sub> ≈ 2.9 V and ~88% efficiency take about
-**17.6 W, or 3.5 A from 5 V**. Proposal:
+Each channel at 667 mA, average V<sub>f</sub> ≈ 2.9 V and ~88% efficiency draws about
+**2.2 W**. That's 17.6 W (3.5 A at 5 V) for 8 channels, ~26 W (5.3 A) for 12 and ~35 W
+(7 A) for 16. Several amps at 5 V is awkward through one connector, so there are two options:
 
-- 5 V / 4 A (20 W) regulated adapter on a USB-C power-only receptacle (5.1 kΩ CC pull-downs)
-  or a barrel jack. The firmware's total power budget is set to the adapter rating and dims
-  the whole mix to stay inside it, as now.
-- Input protection: a P-MOSFET for reverse polarity, a 5 A polyfuse, an SMBJ5.0A TVS (the
-  PAM2804's 6.0 V maximum leaves little margin), and 220 µF bulk capacitance.
-- XIAO logic: fed from the LED 5 V rail through a Schottky into VBUS, as the datasheet
-  requires. Plugging in USB for programming then powers only the logic. When only USB is
-  connected, the LED rail is off, and D10's rail sense tells the firmware so.
+- **A. 5 V adapter** (8 channels: 5 V / 4 A; more channels: 5 V / 6–8 A) on a barrel jack or
+  screw terminal. Simple, but a high-current connector and cable.
+- **B. USB-C Power Delivery, 20 V** (recommended for 10+ channels): a PD sink controller
+  negotiates 20 V at up to 3 A (60 W) or 5 A (100 W, needs a 5 A cable), and an on-board
+  synchronous buck makes the 5 V LED rail (≥ 8 A). The same USB-C port can carry the S3's USB
+  data, so one cable gives power and programming. This takes more parts, but gives a smaller,
+  cooler connector, and the LED rail is regulated by us, not the adapter. Parts not chosen yet.
+
+Either way:
+
+- The firmware's total power budget uses the INA228's measurement and dims the whole mix to stay
+  inside it, as now.
+- Input protection: reverse polarity (A only), a fuse, TVS on the 5 V rail (the PAM2804's
+  6.0 V maximum leaves little margin), and bulk capacitance.
+- Logic 3.3 V comes from a small buck, ≥ 1 A (the module needs ≥ 0.5 A, plus the PCA9685 and
+  sensors). It runs from the main input *or* from USB VBUS through an ideal-diode/OR, so the
+  board can be programmed from USB alone. The LED rail is never fed from USB VBUS. The INA228
+  sees a missing LED rail and the firmware reports it.
 
 ### 4.4 Dimming caveat
 
@@ -138,21 +185,25 @@ measurement.
 ## 5. LED module and thermal
 
 - The v1 module is a LuxeonStar SP-02, seven Rebels custom-mounted on a 40 mm round
-  CoolBase. Eight LEDs need either a new custom order from LuxeonStar or our own 40 mm
-  aluminium MCPCB with eight Rebel footprints, which JLCPCB makes. An LED that isn't a Rebel
-  (e.g. a 3535-package violet) needs its own footprint, and its thermal pad must be electrically
-  neutral or tied to ground. MultiSpectLED learned this when the Luxeon IR LEDs' pads turned
-  out to be tied to the anode.
-- Put an NTC (10 k, B = 3435) on the LED board, wired to D2. Then add the over-temperature
-  cutoff that the README lists as a TODO.
-- Each LED channel needs its own anode and cathode wire: 16 wires plus 2 for the NTC. Use an
-  18-pin, 1.25 mm or 2.0 mm locking connector, or two 10-pin ones.
+  CoolBase. v2 needs our own aluminium MCPCB (JLCPCB makes them) with as many footprints as
+  section 6 decides. Packages can be mixed: e.g. a 3535-package violet next to Rebels. Every
+  LED's thermal pad must be electrically neutral or tied to ground. MultiSpectLED learned this
+  when the Luxeon IR LEDs' pads turned out to be tied to the anode.
+- More emitters make a bigger cluster. The current 39 mm 12° diffused optic is sized for 7
+  Rebels. **Optics are the next design focus:** how the cluster mixes into the selenite with
+  no colour fringes as the LED count grows.
+- Temperature: TMP117 on the LED board (section 3.3), with a hardware over-temperature cutoff.
+- Each LED channel needs its own anode and cathode wire: 2 per channel plus 4 for the I²C
+  sensor (3.3 V, GND, SDA, SCL; ALERT optional). Use locking connectors (e.g. 2 × 20-pin,
+  1.25 mm), or put the drivers on the LED board itself and run only power and I²C. The
+  second option is cleaner for 12+ channels, but puts the drivers' heat on the LED heatsink.
 
 ## 6. LED selection
 
-*Pending: the 8-LED search in `tools/spectral/select8.py` is running. This section will compare
-the current 7 LEDs with the best 8-LED sets for gamut, white-light fidelity (TM-30 Rf at
-2700/4000/6500 K) and a balance of the two.*
+*Pending: the searches in `tools/spectral/select8.py` are running for 8–12 LEDs, with and
+without duplicate LEDs, and an expanded, datasheet-backed candidate list is being compiled. This
+section will compare boards on gamut, white-light fidelity (TM-30 Rf at 2700/4000/6500 K),
+spectral smoothness and brightness, and choose the LED count.*
 
 Findings so far, on the current 7-LED board ([full report](../../tools/spectral/out/current7/report.md)):
 
@@ -175,25 +226,30 @@ Findings so far, on the current 7-LED board ([full report](../../tools/spectral/
 
 ## 7. Firmware changes
 
-- `kN = 8`, a new `pins::kLed`, a new `kHwChannel` and new primaries (generated from the
-  simulator's xy, or better, from measurements).
+- `kN` = the chosen LED count; a new pin map and channel map; primaries from the simulator,
+  later from spectrometer measurements (../micros/spectrometer).
+- A PWM HAL with two back ends, LEDC (channels 1–8) and PCA9685 (the rest). The flicker engine
+  writes PCA9685 channels once per PWM period, only when they change.
+- Configure CLK_OUT on IO39 for the PCA9685 EXTCLK; set the PCA9685 prescaler for ~500 Hz.
 - Remove the 35% USB cap on this board, since the LEDs can't draw from USB. Keep the per-LED
   thermal ceilings until v2 has been measured.
-- Read the rail sense (D10) and the NTC (D2), with an over-temperature cutoff.
-- Regenerate `white_table.h` for the 8-LED board (`gen_white_table.py --board ...`).
+- INA228 power and TMP117 temperature: a measured power budget and an over-temperature cutoff.
+- Regenerate `white_table.h` for the new board (`gen_white_table.py --board ...`). With more
+  channels, the optimizer has more freedom: whites should get both brighter and better.
 - Duty linearization per channel (section 4.4).
 
 ## 8. Open questions
 
-1. Board LED set (section 6): maximize gamut, maximize white quality, or balance them?
-2. Drive current: 667 mA (same as v1) or 700 mA? The AlInGaP colours (amber, red) are rated
+1. LED count and set (section 6).
+2. Power input: 5 V adapter or USB-C PD 20 V with an on-board 5 V buck (section 4.3)?
+3. Drivers on the controller board or on the LED board (section 5)?
+4. Drive current: 667 mA (same as v1) or 700 mA? The AlInGaP colours (amber, red) are rated
    700 mA DC, so 667 mA leaves a little margin.
-3. Power input: USB-C power-only or a barrel jack?
-4. LED module: a LuxeonStar custom 8-up or our own MCPCB?
-5. Measure the v1 LEDs with a spectrometer before choosing. The simulator takes measured
+5. Measure the v1 LEDs with the spectrometer before choosing. The simulator takes measured
    spectra (`from_measured_csv`), and the bin spread (cyan 490–515 nm, green 520–540 nm) is as
    large as the differences between candidate boards.
 
-[xiao]: https://files.seeedstudio.com/wiki/XIAO/Seeed_Studio_XIAO_ESP32-S3_Series_Datasheet-26.11.3.pdf
+[wroom]: https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf
+[pca]: https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf
 [pam]: https://www.diodes.com/assets/Datasheets/PAM2804.pdf
 [ds68]: https://luxeonstar.com/wp-content/uploads/documentation/ds68.pdf

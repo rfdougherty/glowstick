@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import colour
 import numpy as np
-from scipy.optimize import lsq_linear, minimize
+from scipy.optimize import linprog, lsq_linear, minimize
 from scipy.spatial import ConvexHull
 
 from .leds import CMFS, SHAPE, WL, XBAR, YBAR, ZBAR, Led, lumens, xy, xyz
@@ -182,9 +182,11 @@ def _finish(leds, B, w, cct, objective) -> WhiteMix:
     return WhiteMix(cct, objective, duty, spd, quality(spd))
 
 
-def white_smooth(leds: list[Led], cct: float, B: np.ndarray | None = None) -> WhiteMix:
+def white_smooth(leds: list[Led], cct: float, B: np.ndarray | None = None,
+                 lm_frac: float | None = None) -> WhiteMix:
     """The mix closest in spectral shape to the reference illuminant (400-700 nm), constrained
-    to land exactly on the Planckian locus at `cct`. A bounded linear least-squares problem."""
+    to land exactly on the Planckian locus at `cct`. A bounded linear least-squares problem.
+    `lm_frac`: brightness floor, as in white_best."""
     B = _basis(leds) if B is None else B
     m = (WL >= 400) & (WL <= 700)
     ref = reference_spd(cct)
@@ -197,17 +199,43 @@ def white_smooth(leds: list[Led], cct: float, B: np.ndarray | None = None) -> Wh
     beq = np.array([0, 0, 1.0])
     scale = 1 / np.sqrt(np.mean(ref[m] ** 2))
     k = 300.0  # penalty weight that makes the equalities effectively exact
-    A = np.vstack([B[m] * scale, k * eq / np.abs(eq).max(axis=1, keepdims=True)])
-    b = np.concatenate([ref[m] * scale, k * beq / np.abs(eq).max(axis=1)])
-    w = lsq_linear(A, b, bounds=(0, np.inf), method="bvls").x
+    # A tiny ridge term keeps LEDs that barely touch 400-700 nm (far-red, deep violet) at zero
+    # instead of leaving their weight undetermined.
+    ridge = 1e-3 * np.eye(B.shape[1]) * np.sqrt(np.mean((B[m] * scale) ** 2))
+    A = np.vstack([B[m] * scale, k * eq / np.abs(eq).max(axis=1, keepdims=True), ridge])
+    b = np.concatenate([ref[m] * scale, k * beq / np.abs(eq).max(axis=1), np.zeros(B.shape[1])])
+    ub = np.inf
+    if lm_frac:
+        lmax, _ = max_lumens(leds, (tx, ty), B)
+        if lmax > 0:
+            ub = 683.0 / (lm_frac * lmax)  # Y = 1 here, so brightness = 683 / max(w)
+    w = lsq_linear(A, b, bounds=(0, ub), method="bvls").x
     return _finish(leds, B, w, cct, "smooth")
 
 
+def max_lumens(leds: list[Led], xy_target: np.ndarray, B: np.ndarray | None = None) -> tuple[float, np.ndarray]:
+    """The brightest white at a chromaticity with every duty in [0, 1]: a linear program."""
+    B = _basis(leds) if B is None else B
+    tx, ty = xy_target
+    X, Y, Z = (B.T @ c for c in (XBAR, YBAR, ZBAR))
+    S = X + Y + Z
+    r = linprog(-Y, A_eq=np.stack([X - tx * S, Y - ty * S]), b_eq=[0, 0], bounds=[(0, 1)] * len(leds),
+                method="highs")
+    if not r.success:
+        return 0.0, np.zeros(len(leds))
+    return 683.0 * float(Y @ r.x), r.x
+
+
 def white_best(leds: list[Led], cct: float, metric: str = "Rf", starts: int = 4,
-               seed: int = 0, target: np.ndarray | None = None, w0: np.ndarray | None = None) -> WhiteMix:
+               seed: int = 0, target: np.ndarray | None = None, w0: np.ndarray | None = None,
+               lm_frac: float | None = None) -> WhiteMix:
     """Maximize a colour-rendering metric (Rf or Ra) with the chromaticity pinned to the
     Planckian locus at `cct`, or to `target` (xy) if given. `w0` (duties) warm-starts the
-    search; otherwise it starts from the smoothest mix."""
+    search; otherwise it starts from the smoothest mix.
+
+    `lm_frac`: keep the white at least this fraction as bright as the brightest white the LEDs
+    can make at that chromaticity. Without it the optimizer may run a nearly invisible LED
+    (far-red, violet) at full duty and dim everything else, since Rf barely cares."""
     B = _basis(leds)
     tx, ty = target_xy(cct) if target is None else target
     X, Y, Z = (B.T @ c for c in (XBAR, YBAR, ZBAR))
@@ -224,18 +252,33 @@ def white_best(leds: list[Led], cct: float, metric: str = "Rf", starts: int = 4,
             return -colour.colour_rendering_index(sd)
         return -colour.colour_fidelity_index(sd, method="ANSI/IES TM-30-18")
 
+    # With Y @ w = 1 the white's full-duty brightness is 683 / max(w) lm, so a brightness
+    # floor is an upper bound on every weight.
+    ub = None
+    starts_w = []
+    if lm_frac:
+        lmax, wmax = max_lumens(leds, (tx, ty), B)
+        if lmax > 0:
+            ub = 683.0 / (lm_frac * lmax)
+            starts_w.append(wmax / (Y @ wmax))
     if w0 is None:
         w0 = white_smooth(leds, cct, B).duty
     w0 = np.clip(np.asarray(w0, float), 1e-6, None)
     w0 = w0 / (Y @ w0)
+    if ub is not None and w0.max() > ub:
+        w0 = starts_w[0]  # the brightest white is always feasible
     rng = np.random.default_rng(seed)
     best = None
     for i in range(starts):
         start = w0 if i == 0 else np.clip(w0 * rng.lognormal(0, 0.6, len(w0)), 1e-6, None)
         start = start / (Y @ start)
+        if ub is not None:
+            start = np.minimum(start, ub)
+            start = start / (Y @ start)
         r = minimize(score, start, method="SLSQP", constraints=cons,
-                     bounds=[(0, None)] * len(leds), options={"maxiter": 200, "eps": 1e-4, "ftol": 1e-6})
-        if (best is None or r.fun < best.fun) and abs(cons[0]["fun"](r.x)).max() < 1e-3:
+                     bounds=[(0, ub)] * len(leds), options={"maxiter": 200, "eps": 1e-4, "ftol": 1e-6})
+        ok = abs(cons[0]["fun"](r.x)).max() < 1e-3 and (ub is None or r.x.max() <= ub * 1.001)
+        if (best is None or r.fun < best.fun) and ok:
             best = r
     w = best.x if best is not None else w0
     return _finish(leds, B, w, cct, f"max {metric}")

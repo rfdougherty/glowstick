@@ -28,7 +28,7 @@ I used a [Wemos S3 Mini](https://www.wemos.cc/en/latest/s3/s3_mini.html) for the
 
 ### Next: controller v2
 
-A [design proposal](docs/design/controller-v2.md) for the next board replaces the linear drivers with PAM2804 buck LED drivers (one per LED, as in [MultiSpectLED](https://github.com/benkrasnow/MultiSpectLED)), puts a [XIAO ESP32-S3](https://files.seeedstudio.com/wiki/XIAO/Seeed_Studio_XIAO_ESP32-S3_Series_Datasheet-26.11.3.pdf) on the board through its castellated pads, and adds an eighth LED.
+A [design proposal](docs/design/controller-v2.md) for the next board aims for the best full-spectrum, widest-gamut lamp we can build. It puts an [ESP32-S3-WROOM-1U](https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf) module on our own board, replaces the linear drivers with PAM2804 buck LED drivers (one per LED, as in [MultiSpectLED](https://github.com/benkrasnow/MultiSpectLED)), and goes beyond 8 LEDs: 8 channels on the S3's 14-bit LEDC plus more on a [PCA9685](https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf) clocked from the S3. I²C sensors measure LED power and temperature.
 
 ### Spectral simulation
 

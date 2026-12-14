@@ -53,6 +53,10 @@ They differ by at most 0.02 Δu′v′. The plotted curves are a single sample L
   (2700/4000/6500 K), `white_best` finds the non-negative duties that maximize **TM-30 Rf**
   while holding the chromaticity exactly on the Planckian locus (Duv = 0). The tool reports
   Rf, Rg, CIE Ra and R9 for that mix, and its maximum lumens with no LED above 100% duty.
+  With `lm_frac` (the search uses 0.6), the white must keep at least that fraction of the
+  brightest white the LEDs can make at that colour (a linear program, `max_lumens`). Without the
+  floor, Rf is nearly indifferent to LEDs you can barely see. The optimizer then runs far-red or
+  violet at full duty and dims everything else, giving a "perfect" 10 lm white.
   TM-30 Rf is the primary metric. CIE Ra uses only 8 desaturated samples and can be gamed by
   narrow-band mixes. R9 (saturated red) is listed because Ra hides it.
 - **smooth**: the relative RMS difference between the mix and the reference illuminant

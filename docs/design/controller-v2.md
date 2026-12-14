@@ -25,6 +25,9 @@ brightness, flicker precision). We don't add complexity that leaves the light un
 - **Sensing:** the I²C bus carries an LED-rail power monitor and a precision temperature sensor
   on the LED board. The firmware then limits power and temperature from measurements, not
   from estimates based on duty.
+- **Alternative MCU (section 3.4):** the original ESP32 (ESP32-WROOM-32UE) has 16 LEDC
+  channels, enough for all 14 LEDs on-chip at 16-bit with no PCA9685 and no clock sync. It
+  costs a USB-UART bridge, native USB and any room to grow past 14. Undecided (section 8).
 - **Power:** the LEDs run only from the DC input, never from USB, so plugging in USB to program
   the board can't overload a port.
 
@@ -104,6 +107,72 @@ PCA9685 would apply updates at an unknown point within its cycle: up to ~8% phas
 - **TMP117** (or similar) on the LED board, beside the LEDs. Its ALERT pin can also gate the
   PCA9685 OE and an enable on the LED rail, so an over-temperature cuts the LEDs even if the
   firmware hangs.
+
+### 3.4 Alternative: original ESP32 (ESP32-WROOM-32UE), all 14 channels on-chip
+
+The original ESP32's LEDC peripheral has **16 channels**, 8 high-speed and 8 low-speed, all
+clocked from the 80 MHz APB clock ([ESP-IDF LEDC docs][ledc32]). That covers the recommended 14
+LEDs with no PCA9685.
+
+| | S3 + PCA9685 (sections 3.1–3.2) | ESP32-WROOM-32UE |
+|---|---|---|
+| PWM channels | 8 LEDC + 16 PCA9685 = 24 | 16 LEDC |
+| Resolution at 500 Hz | 14-bit (LEDC), 12-bit (PCA9685) | **16-bit on every channel** (80 MHz / 500 Hz = 160,000 counts) |
+| Sync for flicker | needs EXTCLK from a CLK_OUT pin (config not yet confirmed) and once-per-period I²C writes | one clock, no sync work (below) |
+| Duty update latency | LEDC: next period. PCA9685: an I²C transaction (~0.1–1.5 ms), then its next period | next period, for all channels |
+| Firmware | two PWM back ends | one, as today |
+| Parts | + PCA9685, EXTCLK trace, OE pull-up | + USB-UART bridge (e.g. CP2102N) and a 2-transistor auto-reset circuit |
+| USB | native: serial, flashing and JTAG on one port | UART bridge for serial and flashing; JTAG needs an external probe |
+| LED channels available | 24 (10 spare) | **14 is the ceiling**: limited by clean GPIO, not LEDC (below) |
+| Chip | ESP32-S3 (2021), BLE 5 | ESP32 (2016), BT Classic + BLE 4.2 |
+| Ambient rating | 85 °C (N16R2) | 85 °C (-UE N4/N8/N16) |
+
+**Sync.** Every channel counts from the same 80 MHz clock, so they can never drift apart. In
+the HAL, use the ESP-IDF LEDC API directly (it's available under Arduino) to bind all 8
+high-speed channels to one high-speed timer and all 8 low-speed channels to one low-speed timer,
+then start both timers together. Arduino's `ledcAttach` spreads channels over several timers,
+started at arbitrary times. High-speed duty changes apply at the next period; low-speed changes
+need a software update trigger (`ledc_update_duty`), then also apply at the next period.
+
+**Pins.** The WROOM-32UE has fewer clean outputs than its 16 channels suggest:
+
+- GPIO6–11 are the flash; GPIO1/3 are UART0, needed for programming.
+- GPIO34–39 are input-only. GPIO0 must be high to boot.
+- GPIO5, 14 and 15 put out signals during boot, and 5 and 15 have internal pull-ups that would
+  turn a driver on through its 100 kΩ pull-down.
+
+That leaves exactly 16 good outputs, 14 LEDs plus I²C:
+
+| Function | GPIO |
+|---|---|
+| LED 1–14 EN | 2, 4, 12, 13, 16, 17, 18, 19, 23, 25, 26, 27, 32, 33 |
+| I²C SDA / SCL | 21 / 22 |
+| INA228 / TMP117 ALERT | 34 / 35 (input-only; external pull-ups) |
+| Programming | TXD0 (1), RXD0 (3) to the USB-UART bridge; EN and GPIO0 from its DTR/RTS |
+| Spare | 5, 14, 15 (buttons or other inputs); 36, 39 (input-only) |
+
+- GPIO2 and GPIO12 are strapping pins that must be **low** at reset. The LED pull-downs keep
+  them low, and for GPIO12 (flash voltage: low = 3.3 V) that's required. Check both straps on
+  the first board.
+- Pick a variant without PSRAM: modules that have it use GPIO16/17.
+- GPIO32/33 are free as long as no 32 kHz crystal is fitted.
+
+**Firmware port.** The PWM code is already small (`src/hal/leds.cpp`: one `ledcAttach` and
+`ledcWrite` per LED), and the app, effects, web UI and MQTT don't depend on the chip. The work
+is a new board definition without the S3's USB-CDC/PSRAM flags, the timer binding above, and
+16-bit counts. The firmware uses ~17% of internal RAM today and doesn't need PSRAM.
+
+**Status:** Espressif marked the older ESP32-WROOM-32D/32U NRND. The 32E/32UE replaced them
+and DigiKey lists them as active (2026-12). Check the
+[longevity page](https://www.espressif.com/en/products/longevity-commitment) before
+committing.
+
+**Trade-off.** For exactly 14 LEDs, the ESP32 is simpler and better at the PWM itself: 16-bit
+everywhere, one clock, no second chip, and no CLK_OUT question to settle. The S3 hybrid costs
+more design effort to sync, but keeps native USB/JTAG, a newer chip, and 10 spare channels.
+Section 6 found that nothing improves past 14 *of the candidates simulated*. The high-CRI
+white LEDs (Cree XP-G3 5700 K, Luminus SST-20 2700 K) haven't been simulated yet. If they
+earned channels, the ESP32 would have no pins left for them.
 
 ## 4. LED drivers: PAM2804 buck, one per LED
 
@@ -337,9 +406,11 @@ Findings on the v1 board ([full report](../../tools/spectral/out/current7/report
 
 - `kN = 14`; a new pin map and channel map (section 6.3); primaries from the simulator,
   later from spectrometer measurements (../micros/spectrometer).
-- A PWM HAL with two back ends, LEDC (channels 1–8) and PCA9685 (the rest). The flicker engine
+- S3 option: a PWM HAL with two back ends, LEDC (channels 1–8) and PCA9685 (the rest). The flicker engine
   writes PCA9685 channels once per PWM period, only when they change.
-- Configure CLK_OUT on IO39 for the PCA9685 EXTCLK; set the PCA9685 prescaler for ~500 Hz.
+  Configure CLK_OUT on IO39 for the PCA9685 EXTCLK; set the PCA9685 prescaler for ~500 Hz.
+- ESP32 option: one LEDC back end, 16-bit, with each speed group bound to one timer
+  (section 3.4); a new board definition.
 - Remove the 35% USB cap on this board, since the LEDs can't draw from USB. Keep the per-LED
   thermal ceilings until v2 has been measured.
 - INA228 power and TMP117 temperature: a measured power budget and an over-temperature cutoff.
@@ -353,17 +424,20 @@ Findings on the v1 board ([full report](../../tools/spectral/out/current7/report
 1. Confirm the 14-LED set (section 6.3). In particular: is far-red wanted for its own sake
    (for example, near-infrared/photobiomodulation or plant experiments)? For colour alone it
    adds nothing visible, and the 670 nm deep red or a spare channel could take its place.
-2. Power input: 5 V adapter or USB-C PD 20 V with an on-board 5 V buck (section 4.3)?
-3. Drivers on the controller board or on the LED board (section 5)?
-4. Drive current: 667 mA (same as v1) or 700 mA? The AlInGaP colours (amber, red) are rated
+2. MCU: ESP32-S3 + PCA9685, or the original ESP32 with all 14 channels on-chip (section 3.4)?
+   Simulating the high-CRI white LEDs first would show whether we need room past 14.
+3. Power input: 5 V adapter or USB-C PD 20 V with an on-board 5 V buck (section 4.3)?
+4. Drivers on the controller board or on the LED board (section 5)?
+5. Drive current: 667 mA (same as v1) or 700 mA? The AlInGaP colours (amber, red) are rated
    700 mA DC, so 667 mA leaves a little margin.
-5. Measure the v1 LEDs, and samples of the new ones, with the spectrometer before ordering
+6. Measure the v1 LEDs, and samples of the new ones, with the spectrometer before ordering
    the MCPCB. The simulator takes measured spectra (`from_measured_csv`). The 14-LED result
    is robust to bin spread, but the new parts' spectra are still datasheet models (far-red's
    FWHM is a guess).
-6. The 405 nm violet's forward-voltage headroom at 667 mA (section 4.2).
+7. The 405 nm violet's forward-voltage headroom at 667 mA (section 4.2).
 
 [wroom]: https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf
 [pca]: https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf
+[ledc32]: https://docs.espressif.com/projects/esp-idf/en/v5.2.4/esp32/api-reference/peripherals/ledc.html
 [pam]: https://www.diodes.com/assets/Datasheets/PAM2804.pdf
 [ds68]: https://luxeonstar.com/wp-content/uploads/documentation/ds68.pdf

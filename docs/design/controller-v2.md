@@ -1,6 +1,6 @@
 # Glowstick controller v2: design proposal
 
-**Status:** draft for discussion (2026-12-14). Section 6 recommends 14 LEDs, from the
+**Status:** draft for discussion (2026-12-15). Section 6 recommends 14 LEDs, from the
 simulations in [`tools/spectral`](../../tools/spectral/); LED spectra are still datasheet
 models until the spectrometer measures them.
 
@@ -13,9 +13,10 @@ brightness, flicker precision). We don't add complexity that leaves the light un
 - **Microcontroller:** an Espressif [ESP32-S3-WROOM-1U-N16R2][wroom] module on our own board,
   replacing the Wemos S3 Mini. The module is certified, has a U.FL antenna connector and plenty
   of GPIO.
-- **LEDs: 14** (section 6): the current 7 plus PC amber, red-orange, red, two violets (405 and
-  425 nm), sky blue and far-red. Simulated: 93% of all visible chromaticities (v1: 78%),
-  white light at TM-30 Rf ≈ 98–99, and up to ~1,300 lm of white (v1: ~500 lm).
+- **LEDs: 14** (section 6): the current 7 without amber and the 660 nm deep red, plus PC amber,
+  red-orange, red, two violets (405 and 425 nm), sky blue, a 670 nm deep red, far-red and a
+  4000 K high-CRI white. Simulated: 93% of all visible chromaticities (v1: 78%), white light
+  at TM-30 Rf ≈ 99, and up to ~1,370 lm of white (v1: ~500 lm).
 - **LED channels:** the 8 brightest LEDs use the S3's LEDC peripheral at 14-bit/500 Hz. The
   other 6 use a [PCA9685][pca] 16-channel 12-bit PWM controller, clocked from the S3 so its PWM
   stays in lockstep with the LEDC channels (section 3.2). 10 PCA9685 channels stay spare.
@@ -389,6 +390,11 @@ parts that fill gaps in the spectrum:
 There are no narrow-band LEDs at 550–575, 600–610 or 680–690 nm in any family checked. Lime
 and PC amber, both phosphor-converted, are the only fill there.
 
+A second search added two **high-CRI phosphor whites** as candidates: Luminus SST-20-WH Gen 2
+at 2700 K and 4000 K (CRI > 95, R9 > 50). It then scored every board of 13 to 16 drawn from
+the 17 candidates (`out/w13`–`w16`). Their spectra are traced from the datasheet's plot
+(`extract_raster_spd.py`). The traced curves give Ra 97/98 and R9 84/96.
+
 Each board was scored on:
 
 - its gamut;
@@ -414,11 +420,14 @@ everything at once: Rf ≥ 98 at 500 lm, at least 800 lm, then the largest gamut
 | 8 (LEDC only) | 88.0% | 837 lm | 79 | 0.34 |
 | 10 | 92.4% | 926 lm | 95 | 0.36 |
 | 12 | 93.1% | 928 lm | 95 | 0.30 |
-| **14** | **93.1%** | **1,312 lm** | **98** | **0.22** |
+| 14 | 93.1% | 1,312 lm | 98 | 0.22 |
 | 15 | 93.1% | 1,312 lm | 98 | 0.22 |
+| **14, with a 4000 K white** | **93.1%** | **1,374 lm** | **98.8** | **0.18** |
+| 16, with both whites | 93.1% | 1,695 lm | 98.6 | 0.19 |
 
 (Full tables: [`x_channel_count.md`](../../tools/spectral/out/x_channel_count.md) and each
-size's `out/xN/report.md`.)
+size's `out/xN/report.md`; with the whites, `out/wN/report.md` and
+[`out/whites/report.md`](../../tools/spectral/out/whites/report.md).)
 
 - **8 LEDs, the S3 alone, would already beat v1 everywhere**, but each 8-LED board must trade:
   - the widest-gamut 8-LED board (93%) makes only 265 lm of white;
@@ -427,31 +436,36 @@ size's `out/xN/report.md`.)
     brightness.
 - **10–12 LEDs** reach the full gamut and Rf ≈ 95 at 800 lm.
 - **13–14 LEDs** add the brightness: ~1,300 lm while holding Rf 98, and the smoothest spectra.
-- **Nothing improves past 14.**
+- **Nothing improves past 14 among the coloured LEDs.** A white is the one 15th or 16th LED
+  that still helps: each adds ~200 lm and smoother whites. Rf is unchanged, because it is
+  already ~99. A second lime adds lumens but no smoothness. The 670 nm deep red adds
+  smoothness but no lumens.
+- **A white fits within 14:** it can replace two colours without losing gamut (section 6.3).
 
 That's the case for the PCA9685: it turns an 8-LED lamp that must choose between colour,
 fidelity and brightness into one that has all three.
 
 ### 6.3 Recommended board: 14 LEDs
 
-The current 7 LEDs plus 7: PC amber, red-orange, red, 405 and 425 nm violets, sky blue and
-far-red. It's the "balanced" pick of the 14-LED search
-([report](../../tools/spectral/out/x14/report.md), whites and spectra in
-[`x14_balanced`](../../tools/spectral/out/x14_balanced/report.md)).
+The current 7 LEDs, minus amber and the 660 nm deep red, plus 9: PC amber, red-orange, red,
+405 and 425 nm violets, sky blue, the 670 nm deep red, far-red and a **4000 K high-CRI
+white**. It's the widest-gamut pick of the 14-of-17 search
+([report](../../tools/spectral/out/w14/report.md), whites and spectra in
+[`w14_best_gamut`](../../tools/spectral/out/w14_best_gamut/report.md)).
 
 | Channel | LED | Part | lm at 700 mA (model) | PWM |
 |---|---|---|---|---|
 | 1 | lime | LXML-PX02-0000 | 332 | LEDC |
-| 2 | PC amber | LXM2-PL01-0000 | 198 | LEDC |
-| 3 | green | LXML-PM01-0100 | 184 | LEDC |
-| 4 | amber | LXM5-PL01 | 171 | LEDC |
+| 2 | white 4000 K, CRI > 95 | SST-20-WH40-A2-B7402 | 243 | LEDC |
+| 3 | PC amber | LXM2-PL01-0000 | 198 | LEDC |
+| 4 | green | LXML-PM01-0100 | 184 | LEDC |
 | 5 | red-orange | LXM5-PH01 | 162 | LEDC |
 | 6 | cyan | LXML-PE01-0070 | 137 | LEDC |
 | 7 | red | LXM5-PD01 | 115 | LEDC |
 | 8 | sky blue | L1C1-BLU1000000000, CAT bin 50 (480–485 nm) | 87 | LEDC |
 | 9 | blue | LXML-PB01-0040 | 74 | PCA9685 |
-| 10 | deep red (660 nm) | LXM3-PD01 | 33 | PCA9685 |
-| 11 | royal blue | LXML-PR02-A900 | 30 | PCA9685 |
+| 10 | royal blue | LXML-PR02-A900 | 30 | PCA9685 |
+| 11 | deep red 670 nm | L1C2-DRD1000000000, bin 20 (665–675 nm) | 24 | PCA9685 |
 | 12 | violet 425 nm | L1C1-VLT1000000000 | 8 | PCA9685 |
 | 13 | violet 405 nm | SST-10-UV-A130-G405-00 | 0.7 | PCA9685 |
 | 14 | far-red 730 nm | XPEBFR-L1-0000-00C01 | 0.5 | PCA9685 |
@@ -461,15 +475,37 @@ when dimming. On the dim channels, the PCA9685's 12-bit step is a negligible amo
 
 Simulated performance:
 
-- 93.1% of visible chromaticities and 99.0% of Rec.2020 (u′v′).
-- Fidelity whites at 2700/4000/6500 K: Rf 99, Ra 98–99, R9 97–99, 787–833 lm.
-- Brightest white: 1,312 lm.
-- **Bin spread:** across 20 random draws within every LED's wavelength bins (5th–95th
-  percentile), gamut stays at 92.0–93.0%, brightest white at 1,246–1,340 lm and Rf at
-  97.3–98.5. The result doesn't depend on lucky bins.
-- A close alternative swaps the Rebel deep red (660 nm) for the LUXEON C ES 670 nm. It has the
-  same gamut and brightness, and is a little smoother (0.22 vs 0.29). We keep the Rebel because
-  it is one fewer package and is already proven in v1.
+- 93.1% of visible chromaticities and 99.0% of Rec.2020 (u′v′). The white and lime sit inside
+  the hull. PC amber covers the corner the 590 nm amber used to hold.
+- Fidelity whites at 2700/4000/6500 K: Rf 99–100, Ra 98–100, R9 99–100, 824–876 lm.
+- Brightest white: 1,374 lm. The white's flux is its 85 °C minimum bin, against 25 °C typical
+  for the Rebels, so this is conservative.
+- Smoothness (mean over the three CCTs): 0.18.
+- **Bin spread:** across 20 random draws within every coloured LED's wavelength bins (5th–95th
+  percentile), gamut stays at 92.0–93.1%, brightest white at 1,330–1,402 lm and Rf at
+  97.4–98.5. The result doesn't depend on lucky bins.
+
+**Against the previous 14-LED board** (the current 7 plus PC amber, red-orange, red, violets,
+sky blue and far-red; [`x14_balanced`](../../tools/spectral/out/x14_balanced/report.md)):
+
+| | previous 14 | with the white |
+|---|---|---|
+| gamut | 93.1% | 93.1% |
+| brightest white | 1,312 lm (bin spread 1,246–1,340) | 1,374 lm (1,330–1,402) |
+| Rf, whites ≥ 800 lm | 98.6 | 98.8 |
+| R9 (fidelity whites) | 97 | 99 |
+| smoothness | 0.29 | 0.18 |
+
+The new board matches or beats the old one on every measure, with the same channel count, so
+the ESP32 option (section 3.4) is still open. It costs two more part families (LUXEON C ES and
+Luminus SST-20-WH) on the LED board.
+
+**More channels:** a 16-LED board with both whites (2700 and 4000 K) reaches 1,695 lm with the
+same gamut and Rf. The S3 + PCA9685 and co-processor options have room for that; the ESP32
+does not.
+
+**Not yet modelled:** a cool (5000–6500 K) high-CRI white. Few high-power parts with an
+isolated thermal pad publish a spectrum for one (section 8).
 
 **Caveat on far-red and violets in whites:** the Rf-optimized whites run far-red at full duty.
 It is almost invisible (0.5 lm) and Rf barely notices it. That's ~1.3 W of input power (1.9 V × 0.67 A) for no measurable
@@ -521,10 +557,14 @@ Findings on the v1 board ([full report](../../tools/spectral/out/current7/report
 
 1. Confirm the 14-LED set (section 6.3). In particular: is far-red wanted for its own sake
    (for example, near-infrared/photobiomodulation or plant experiments)? For colour alone it
-   adds nothing visible, and the 670 nm deep red or a spare channel could take its place.
+   adds nothing visible. Without far-red, the 14th channel could take a second white instead
+   (simulated in `out/whites/report.md`: +160–220 lm and smoother whites, for 3.5 points of
+   gamut, all of it near-invisible deep red). Also: is a cool (5000–6500 K) high-CRI white worth
+   a channel? See section 6.3.
 2. LED PWM: S3 + PCA9685 (3.2), the original ESP32 alone (3.4), or S3 + RP2040/RP2350
    co-processor (3.5)? The co-processor is the strongest if we accept a second firmware.
-   Simulating the high-CRI white LEDs first would show whether we need room past 14.
+   With the whites simulated, 14 channels hold the recommended board. The ESP32 option stays
+   viable, but has no room for the second white (16 LEDs, ~1,700 lm).
 3. Power input: 5 V adapter or USB-C PD 20 V with an on-board 5 V buck (section 4.3)?
 4. Drivers on the controller board or on the LED board (section 5)?
 5. Drive current: 667 mA (same as v1) or 700 mA? The AlInGaP colours (amber, red) are rated

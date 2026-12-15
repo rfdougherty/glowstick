@@ -1,0 +1,300 @@
+# LED candidate library for the glowstick spectral tools.
+#
+# Each entry is one LED type. Fields:
+#   part        manufacturer part number
+#   model       "ohno"     : Ohno (2005) narrow-band LED shape, S = (g + 2 g^5)/3 with
+#                            g = exp(-((wl - peak)/w)^2), w set so the FWHM is exact
+#               "template" : a digitized datasheet curve (data/luxeon_rebel_spd.csv), used
+#                            as-is (phosphor-converted LEDs, which no single peak describes)
+#   template    column of data/luxeon_rebel_spd.csv (template model; also used by
+#               `selftest.py` to check the ohno model against the published curve)
+#   wl_type     "peak" or "dominant": what `wl` and `wl_range` mean (DS68 Table 1 note 2:
+#               Deep Red and Royal Blue are binned by peak, everything else by dominant)
+#   wl          nominal wavelength (nm): the centre of the part's bin range unless noted
+#   wl_range    [min, max] of the part's bins (nm), for bin-spread sensitivity runs
+#   fwhm        spectral half-width (nm), DS68 Table 2
+#   flux        typical output at test_mA, in `unit` ("lm" or "mW"), DS68 Table 1
+#   vf          typical forward voltage (V), DS68 Table 3
+#   source      where the numbers came from
+#
+# Phosphor-converted entries (lime, pc_amber) list their datasheet colour-bin centre as
+# `xy_bin` (DS68 Table 8); selftest.py checks the template lands inside it.
+
+# ---------------------------------------------------------------- LUXEON Rebel Color Line (DS68)
+
+[royal_blue]
+part = "LXML-PR02-A900"
+model = "ohno"
+template = "royal_blue"
+wl_type = "peak"
+wl = 450.0          # A900 = peak bins 4 and 5 only
+wl_range = [445.0, 455.0]
+fwhm = 20.0
+flux = 1030.0
+unit = "mW"
+test_mA = 700
+vf = 2.90
+source = "DS68 Tables 1-3, 7b"
+
+[blue]
+part = "LXML-PB01-0040"   # README lists LXML-PB02, which DS68 doesn't cover; PB01 values assumed
+model = "ohno"
+template = "blue"
+wl_type = "dominant"
+wl = 472.5
+wl_range = [460.0, 485.0]
+fwhm = 20.0
+flux = 41.0
+unit = "lm"
+test_mA = 350
+vf = 2.95
+source = "DS68 Tables 1-3, 7a"
+
+[cyan]
+part = "LXML-PE01-0070"
+model = "ohno"
+template = "cyan"
+wl_type = "dominant"
+wl = 502.5
+wl_range = [490.0, 515.0]
+fwhm = 30.0
+flux = 76.0
+unit = "lm"
+test_mA = 350
+vf = 3.17
+source = "DS68 Tables 1-3, 7a"
+
+[green]
+part = "LXML-PM01-0100"
+model = "ohno"
+template = "green"
+wl_type = "dominant"
+wl = 530.0
+wl_range = [520.0, 540.0]
+fwhm = 30.0
+flux = 102.0
+unit = "lm"
+test_mA = 350
+vf = 3.21
+source = "DS68 Tables 1-3, 7a"
+
+[lime]
+part = "LXML-PX02-0000"
+model = "template"   # phosphor-converted: blue pump + broad phosphor, FWHM ~100 nm
+template = "lime"
+wl_type = "dominant"
+wl = 567.5           # Table 1 dominant 566-569 nm (the spectral peak is ~545 nm)
+wl_range = [566.0, 569.0]
+fwhm = 100.0
+flux = 184.0
+unit = "lm"
+test_mA = 350
+vf = 2.75
+xy_bin = [0.408, 0.537]   # centre of Table 8 bin A0
+source = "DS68 Tables 1-3, 8; Fig 1b"
+
+[amber]
+part = "LXM5-PL01"
+model = "ohno"
+template = "amber"
+wl_type = "dominant"
+wl = 590.0
+wl_range = [585.0, 595.0]
+fwhm = 20.0          # Table 2; the Fig 1a curve is narrower (~14 nm)
+flux = 95.0
+unit = "lm"
+test_mA = 350
+vf = 2.10
+source = "DS68 Tables 1-3, 7a"
+
+[pc_amber]
+part = "LXM2-PL01-0000"
+model = "template"   # phosphor-converted, FWHM ~80 nm
+template = "pc_amber"
+wl_type = "dominant"
+wl = 599.0           # Table 1 range 594-604
+wl_range = [594.0, 604.0]
+fwhm = 80.0
+flux = 110.0
+unit = "lm"
+test_mA = 350
+vf = 3.05
+xy_bin = [0.570, 0.425]   # centre of Table 8 bin 2
+source = "DS68 Tables 1-3, 8; Fig 1b"
+
+[red_orange]
+part = "LXM5-PH01"
+model = "ohno"
+template = "red_orange"
+wl_type = "dominant"
+wl = 615.0
+wl_range = [610.0, 620.0]
+fwhm = 20.0
+flux = 90.0
+unit = "lm"
+test_mA = 350
+vf = 2.10
+source = "DS68 Tables 1-3, 7a"
+
+[red]
+part = "LXM5-PD01"
+model = "ohno"
+template = "red"
+wl_type = "dominant"
+wl = 627.0           # bin 4 (620-630) is the common one; bin 5 runs to 645
+wl_range = [620.0, 645.0]
+fwhm = 20.0
+flux = 64.0
+unit = "lm"
+test_mA = 350
+vf = 2.10
+source = "DS68 Tables 1-3, 7a"
+
+[deep_red]
+part = "LXM3-PD01"
+model = "ohno"
+template = "deep_red"
+wl_type = "peak"
+wl = 660.0
+wl_range = [650.0, 670.0]
+fwhm = 20.0
+flux = 360.0
+unit = "mW"
+test_mA = 350
+vf = 2.10
+source = "DS68 Tables 1-3, 7b"
+
+# ---------------------------------------------------------------- beyond DS68 (datasheet-backed)
+# Test conditions differ between makers: LUXEON C/C ES flux is at Tj = 85 C (lower than the
+# Rebel's 25 C figures, so these are conservative); Cree colour flux is a *minimum* bin at 25 C.
+
+[violet_405]
+part = "SST-10-UV-A130-G405-00"   # Luminus; neutral thermal pad, 3.5 x 3.5 mm
+model = "ohno"
+wl_type = "peak"
+wl = 405.0
+wl_range = [400.0, 410.0]   # bins 400-405 and 405-410
+fwhm = 10.0
+flux = 930.0                # typ (900 min) at 500 mA
+unit = "mW"
+test_mA = 500
+vf = 3.3                    # 4.0 max at 500 mA: check driver headroom. Tj max 100 C
+source = "Luminus SST-10-UV PDS-002674 Rev 05"
+
+[violet_425]
+part = "L1C1-VLT1000000000"  # LUXEON C Violet; isolated thermal pad, 2.0 x 2.0 mm
+model = "ohno"
+wl_type = "peak"
+wl = 425.0
+wl_range = [420.0, 430.0]
+fwhm = 20.0
+flux = 606.0                # typ (480 min) at 350 mA, Tj 85 C
+unit = "mW"
+test_mA = 350
+vf = 2.87
+source = "Lumileds DS144 LUXEON C Color Line 20261030"
+
+[sky_blue]
+part = "L1C1-BLU1000000000 (CAT bin 50)"  # LUXEON C Blue, ordered in its longest bin
+model = "ohno"
+wl_type = "dominant"
+wl = 482.5
+wl_range = [480.0, 485.0]
+fwhm = 20.0
+flux = 48.0                 # typ over the whole 465-485 range at 350 mA, Tj 85 C
+unit = "lm"
+test_mA = 350
+vf = 2.63
+source = "Lumileds DS144 LUXEON C Color Line 20261030 (bin 50 by CAT code)"
+
+[deep_red_670]
+part = "L1C2-DRD1000000000 (bin 20)"  # LUXEON C ES Deep Red, longest bin 665-675
+model = "ohno"
+wl_type = "peak"
+wl = 670.0
+wl_range = [665.0, 675.0]
+fwhm = 22.0
+flux = 1100.0               # typ at 1000 mA, Tj 85 C
+unit = "mW"
+test_mA = 1000
+vf = 2.20
+source = "Lumileds DS565 LUXEON C ES Color Line 20260520"
+
+[far_red]
+part = "XPEBFR-L1-0000-00C01"  # Cree XP-E2 Far Red; electrically isolated centre pad
+model = "ohno"
+wl_type = "peak"
+wl = 730.0
+wl_range = [720.0, 740.0]
+fwhm = 25.0                 # NOT STATED in the datasheet (it has a vector SPD plot to digitize)
+flux = 425.0                # minimum bin at 350 mA, 25 C (no typical given)
+unit = "mW"
+test_mA = 350
+vf = 1.88
+source = "Cree CLD-DS56 REV 25B (FWHM assumed 25 nm: not stated)"
+
+# ---------------------------------------------------------------- high-CRI whites (phosphor)
+# Luminus SST-20-WH Gen 2 (PDS-003367 Rev 06): CRI > 95, R9 > 50, 3.5 x 3.5 mm, electrically
+# isolated thermal path (p1). Spectra traced from the p8 raster plot (extract_raster_spd.py ->
+# data/white_spd.csv). The family stops at 4000 K.
+# Flux is the minimum of the higher orderable bin at 350 mA, Tj = 85 C (p2). A white has no
+# wavelength bin: wl is just the spectral peak and wl_range is degenerate (no bin-spread draws).
+# The traced curves land at 2640 K / Duv -0.004 and 3860 K / -0.002 (Ra 97/98, R9 84/96).
+# Not modelled: the Cree XP-G3 Broadcast 5700 K (XPGDWT-Z1-B001-A0GE2, 95 CRI). CLD-DS139
+# Rev 21B plots only the 70/80 CRI whites, not the Broadcast part. The same holds for XP-G4
+# Broadcast; the XP-L2 Broadcast's only spectrum is an unscaled raster in a test report.
+
+[white_2700]
+part = "SST-20-WH27-A2-B4272"
+model = "template"
+template = "sst20_2700"
+wl_type = "peak"
+wl = 636.0
+wl_range = [636.0, 636.0]
+fwhm = 145.0                # 50% span 545-690 nm (display only)
+flux = 114.0                # bin B4 minimum
+unit = "lm"
+test_mA = 350
+vf = 2.7
+source = "Luminus SST-20-WH Gen 2 PDS-003367 Rev 06 (p2, p6, p8)"
+
+[white_4000]
+part = "SST-20-WH40-A2-B7402"
+model = "template"
+template = "sst20_4000"
+wl_type = "peak"
+wl = 624.0
+wl_range = [624.0, 624.0]
+fwhm = 244.0                # 50% span 444-688 nm (display only)
+flux = 135.0                # bin B7 minimum
+unit = "lm"
+test_mA = 350
+vf = 2.7
+source = "Luminus SST-20-WH Gen 2 PDS-003367 Rev 06 (p2, p6, p8)"
+
+# Cool white: Nichia NVSW519A-V1 ("519A"), 5700 K, colour-rendering rank R9080: Ra 90 min /
+# 93 typ, R9 >= 80. 3.5 x 3.5 mm, separate die heat-sink pad, 2200 mA max. Its spectrum is a
+# vector plot (extract_nichia_spd.py -> data/nichia_519a_spd.csv). The trace gives 5690 K,
+# Duv +0.0015, Ra 95, R9 99, against the spec's xy (0.3287, 0.3417). Flux is typical at
+# Tj = 25 C (pulsed), like the Rebels, not a minimum bin at 85 C like the SST-20-WH.
+
+[white_5700]
+part = "NVSW519A-V1 (R9080, sm573)"
+model = "template"
+template = "nichia519a_5700"
+wl_type = "peak"
+wl = 449.0
+wl_range = [449.0, 449.0]
+fwhm = 121.0                # 50% span 441-562 nm (display only)
+flux = 390.0                # typ at 1050 mA, Tj 25 C
+unit = "lm"
+test_mA = 1050
+vf = 2.88
+source = "Nichia STS-DA1-6597E (p2 table, p25 spectrum)"
+
+# ---------------------------------------------------------------- boards
+
+[boards.current7]
+description = "Current glowstick LED module (SP-02, 7 x Rebel)"
+leds = ["royal_blue", "blue", "cyan", "green", "lime", "amber", "deep_red"]
+drive_mA = 670   # 0.5 V / 0.75 ohm sense resistor

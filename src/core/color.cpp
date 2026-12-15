@@ -3,24 +3,22 @@
 #include <algorithm>
 #include <cmath>
 
+#include "white_table.h"
+
 namespace color {
 
 namespace {
 
-// Chromaticities: datasheet dominant wavelengths moved slightly inside the spectral locus for
-// the LEDs' ~20-30 nm bandwidth (lime is phosphor-converted, so it sits well inside). Luminous
-// output: datasheet flux at 350 mA scaled to ~670 mA (the driver's set current) with typical
-// droop; royal blue and deep red are converted from their radiometric ratings. These only need
-// to be roughly right: errors shift hues slightly, they never break a mix.
-Primary prims[kN] = {
-    {"royal_blue", 0.155f, 0.025f, 21.0f},
-    {"blue", 0.130f, 0.075f, 70.0f},
-    {"cyan", 0.030f, 0.500f, 125.0f},
-    {"green", 0.180f, 0.700f, 165.0f},
-    {"lime", 0.410f, 0.560f, 310.0f},
-    {"amber", 0.570f, 0.425f, 150.0f},
-    {"red", 0.715f, 0.285f, 35.0f},
-};
+// Primaries and the optimized whites are generated from modelled LED spectra by
+// tools/spectral/gen_white_table.py (see white_table.h). setPrimary() can override a primary
+// with a measurement; the generated whites then no longer match, so the mixer falls back to
+// the geometric white below until the table is regenerated.
+std::array<Primary, kN> prims = [] {
+  std::array<Primary, kN> a{};
+  for (int i = 0; i < kN; i++) a[i] = table::kPrims[i];
+  return a;
+}();
+bool calibrated = false;  // a primary was overridden: don't trust the generated whites
 
 constexpr float kPi = 3.14159265358979f;
 
@@ -88,18 +86,23 @@ void init() {
       }
     }
   }
-  // White: the sum of complementary edge pairs in 6 directions. Each pair mixes exactly to W,
-  // so the sum does too, and it draws on every part of the spectrum.
+  // White: the generated D65 mix, chosen for colour rendering (TM-30 Rf), converted to S units.
+  // After a calibration override, fall back to the geometric white: the sum of complementary
+  // edge pairs in 6 directions. Each pair mixes exactly to W, so the sum does too.
   whiteS = {};
   const Xy w = kD65;
-  for (int k = 0; k < 6; k++) {
-    const float th = kPi * k / 6.0f + 0.13f;
-    Xy e1, e2;
-    const Chan s1 = edgeS(std::cos(th), std::sin(th), &e1);
-    const Chan s2 = edgeS(-std::cos(th), -std::sin(th), &e2);
-    const float d1 = std::hypot(e1.x - w.x, e1.y - w.y), d2 = std::hypot(e2.x - w.x, e2.y - w.y);
-    const float f1 = d2 / (d1 + d2);  // S share of e1 so the pair lands on W
-    for (int i = 0; i < kN; i++) whiteS[i] += f1 * s1[i] + (1 - f1) * s2[i];
+  if (!calibrated) {
+    for (int i = 0; i < kN; i++) whiteS[i] = table::kD65Duty[i] * prims[i].lm / prims[i].y;
+  } else {
+    for (int k = 0; k < 6; k++) {
+      const float th = kPi * k / 6.0f + 0.13f;
+      Xy e1, e2;
+      const Chan s1 = edgeS(std::cos(th), std::sin(th), &e1);
+      const Chan s2 = edgeS(-std::cos(th), -std::sin(th), &e2);
+      const float d1 = std::hypot(e1.x - w.x, e1.y - w.y), d2 = std::hypot(e2.x - w.x, e2.y - w.y);
+      const float f1 = d2 / (d1 + d2);  // S share of e1 so the pair lands on W
+      for (int i = 0; i < kN; i++) whiteS[i] += f1 * s1[i] + (1 - f1) * s2[i];
+    }
   }
   float sum = 0;
   for (float v : whiteS) sum += v;
@@ -137,6 +140,7 @@ void prepare() { init(); }
 void setPrimary(int i, const Primary& p) {
   if (i < 0 || i >= kN || !(p.lm > 0) || !(p.y > 0)) return;
   prims[i] = p;
+  calibrated = true;
   ready = false;
 }
 
@@ -203,7 +207,36 @@ Xy planckXy(float k) {
   return {x, y};
 }
 
-Chan mixKelvin(float k) { return mixXy(planckXy(k)); }
+Chan mixKelvin(float k) {
+  init();
+  using table::kWhite;
+  using table::kWhites;
+  // Above the table: the geometric mix (same colour as the last row, but a different blend of
+  // LEDs, so the duties step at 10000 K; HA and the effects stay below 7500 K).
+  if (calibrated || !(k <= kWhite[kWhites - 1].kelvin)) return mixXy(planckXy(k));
+  // Below the table, hold its warmest row (planckXy() can't go below 1667 K anyway).
+  if (k <= kWhite[0].kelvin) {
+    Chan d{};
+    for (int i = 0; i < kN; i++) d[i] = kWhite[0].duty[i];
+    return normalized(d);
+  }
+  // Interpolate between the two nearest generated whites, linearly in mired (1/K, closer to
+  // perceptually even), at equal luminance. Mixing is linear, so the result lies on the chord
+  // between two neighbouring points of the Planckian locus: within ~0.0005 of it.
+  int j = 0;
+  while (j < kWhites - 2 && k > kWhite[j + 1].kelvin) j++;
+  const auto& a = kWhite[j];
+  const auto& b = kWhite[j + 1];
+  const float t = (1 / k - 1 / a.kelvin) / (1 / b.kelvin - 1 / a.kelvin);
+  float ya = 0, yb = 0;
+  for (int i = 0; i < kN; i++) {
+    ya += a.duty[i] * prims[i].lm;
+    yb += b.duty[i] * prims[i].lm;
+  }
+  Chan d{};
+  for (int i = 0; i < kN; i++) d[i] = (1 - t) * a.duty[i] / ya + t * b.duty[i] / yb;
+  return normalized(d);
+}
 
 Xyz toXyz(const Chan& duty) {
   // Y relative to the full white mix at max duty (so white() -> Y = 1).

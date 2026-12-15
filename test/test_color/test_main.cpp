@@ -17,13 +17,17 @@ static Xy xyOf(const Chan& d) {
   return {c.X / s, c.Y / s};
 }
 
-void test_white_hits_d65_and_uses_every_led() {
+void test_white_hits_d65() {
   const Chan w = white();
   const Xy p = xyOf(w);
   TEST_ASSERT_FLOAT_WITHIN(0.002f, kD65.x, p.x);
   TEST_ASSERT_FLOAT_WITHIN(0.002f, kD65.y, p.y);
   TEST_ASSERT_FLOAT_WITHIN(1e-5f, 1.0f, maxOf(w));
-  for (float v : w) TEST_ASSERT_TRUE(v > 0.01f);
+  // The white is optimized for colour rendering, not for using every LED (green adds nothing
+  // to it), but it is still a broad mix.
+  int used = 0;
+  for (float v : w) used += v > 0.01f;
+  TEST_ASSERT_TRUE(used >= 5);
 }
 
 void test_mix_xy_is_exact_inside_gamut() {
@@ -54,13 +58,45 @@ void test_zero_saturation_is_white() {
   for (int i = 0; i < kN; i++) TEST_ASSERT_FLOAT_WITHIN(1e-4f, w[i], a[i]);
 }
 
+// Share of a mix's light (Y) that comes from LED i.
+static float lumShare(const Chan& d, int i) {
+  float sum = 0;
+  for (int j = 0; j < kN; j++) sum += d[j] * primary(j).lm;
+  return d[i] * primary(i).lm / sum;
+}
+
 void test_kelvin_follows_planck_and_warm_uses_amber() {
   const Xy p2700 = planckXy(2700);
   TEST_ASSERT_FLOAT_WITHIN(0.003f, 0.460f, p2700.x);
   TEST_ASSERT_FLOAT_WITHIN(0.003f, 0.411f, p2700.y);
   const Chan warm = mixKelvin(2000), cool = mixKelvin(6500);
-  TEST_ASSERT_TRUE(warm[Amber] > cool[Amber]);
-  TEST_ASSERT_TRUE(cool[RoyalBlue] > warm[RoyalBlue]);
+  TEST_ASSERT_TRUE(lumShare(warm, Amber) + lumShare(warm, Red) > lumShare(cool, Amber) + lumShare(cool, Red));
+  TEST_ASSERT_TRUE(lumShare(cool, RoyalBlue) > lumShare(warm, RoyalBlue));
+}
+
+void test_kelvin_stays_on_the_locus() {
+  // Through the generated table (to 10000 K) and the geometric fallback above it. From 1667 K:
+  // planckXy() (Kim et al.) clamps below that.
+  for (float k = 1667; k <= 20000; k += k < 10000 ? 37 : 500) {
+    const Chan d = mixKelvin(k);
+    const Xy p = xyOf(d), t = planckXy(k);
+    TEST_ASSERT_FLOAT_WITHIN(0.002f, t.x, p.x);
+    TEST_ASSERT_FLOAT_WITHIN(0.002f, t.y, p.y);
+    TEST_ASSERT_FLOAT_WITHIN(1e-5f, 1.0f, maxOf(d));
+    for (float v : d) TEST_ASSERT_TRUE(v >= 0 && v <= 1.0001f);
+  }
+}
+
+void test_kelvin_is_continuous() {
+  // A slow sunrise sweeps the kelvin; a jump at a table row would show as a step. (Above the
+  // table's 10000 K the geometric fallback is a different mix; nothing uses it: HA stops at
+  // 6500 K and the effects at 7500 K.)
+  Chan prev = mixKelvin(1000);
+  for (float k = 1005; k <= 10000; k += 5) {
+    const Chan d = mixKelvin(k);
+    for (int i = 0; i < kN; i++) TEST_ASSERT_FLOAT_WITHIN(0.02f, prev[i], d[i]);
+    prev = d;
+  }
 }
 
 void test_srgb_preview_of_red_is_red() {
@@ -123,12 +159,14 @@ void test_board_mapping_roundtrip() {
 
 int main() {
   UNITY_BEGIN();
-  RUN_TEST(test_white_hits_d65_and_uses_every_led);
+  RUN_TEST(test_white_hits_d65);
   RUN_TEST(test_mix_xy_is_exact_inside_gamut);
   RUN_TEST(test_out_of_gamut_clips_to_edge);
   RUN_TEST(test_saturated_red_is_mostly_deep_red);
   RUN_TEST(test_zero_saturation_is_white);
   RUN_TEST(test_kelvin_follows_planck_and_warm_uses_amber);
+  RUN_TEST(test_kelvin_stays_on_the_locus);
+  RUN_TEST(test_kelvin_is_continuous);
   RUN_TEST(test_srgb_preview_of_red_is_red);
   RUN_TEST(test_brightness_curve);
   RUN_TEST(test_limits_clamp_and_budget);

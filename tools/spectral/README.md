@@ -2,7 +2,7 @@
 
 Simulates what a set of LEDs can do: colour gamut, and how well they render colour when mixed
 to white. Used to check the current 7-LED board and to choose the LED count and set for the v2
-board ([design proposal](../../docs/design/controller-v2.md), section 6).
+board ([light quality](../../docs/design/light-quality.md)).
 
 ```bash
 cd tools/spectral
@@ -12,6 +12,7 @@ uv run gen_white_table.py             # regenerate src/core/white_table.h (5-10 
 uv run evaluate.py --leds royal_blue,blue,cyan,green,lime,amber,red_orange,deep_red --name my8
 uv run select8.py --n 8 --bins 20     # search every 8-of-15 board (~90 min on 30 cores)
 uv run channel_count.py x             # summarize runs named x8 ... x15 (select8.py --name xN)
+uv run design_figures.py --leds royal_blue,...,white_4000   # figures for the design doc, against v1
 ```
 
 `select8.py` takes `--n` (LEDs per board), `--exclude`/`--require` (LED keys), `--dup`
@@ -21,6 +22,17 @@ and `pareto.png`) and the full output for the recommended 14-LED board (`x14_bal
 
 Outputs go to `out/<name>/`: `gamut.png` (CIE 1931 xy and CIE 1976 u′v′), `gamut_xy.png`
 (a single xy panel styled after the Rec.2020 reference image), `spectra.png`, `report.md`.
+
+`design_figures.py` writes the design proposal's figures to `out/design/` (`--name`), each
+comparing a board with v1 (`--compare current7`):
+
+- `gamut_v1_v2.png`: the u′v′ gamut, with v1's hull dotted and lightened;
+- `smoothness_v1_v2.png`: the smoothest white of at least 500 lm at 2700/4000/6500 K (the mix
+  behind the search's *smooth* column) against its reference illuminant, v1 and the board side
+  by side on one scale. The difference is shaded, and the 400–700 nm band the metric uses is
+  left unshaded;
+- `led_spectra.png`: every LED's absolute spectrum at the drive current, with V(λ), so you
+  can see which LEDs carry power but almost no lumens.
 
 ## How the LEDs are modelled
 

@@ -30,10 +30,11 @@ XY_E = np.array([1 / 3, 1 / 3])  # equal-energy white, reference for dominant wa
 @lru_cache
 def templates() -> dict[str, np.ndarray]:
     """Digitized datasheet curves, peak-normalized, on WL (zero outside each file's range):
-    luxeon_rebel_spd.csv (DS68 colours, 400..800 nm) and white_spd.csv (high-CRI whites,
-    380..780 nm). Each file is written by its own extractor, so they stay separate."""
+    luxeon_rebel_spd.csv (DS68 colours, 400..800 nm), white_spd.csv (Luminus high-CRI whites,
+    380..780 nm) and nichia_519a_spd.csv (Nichia 5700 K, 350..800 nm). Each file is written by
+    its own extractor, so they stay separate."""
     out = {}
-    for fname in ("luxeon_rebel_spd.csv", "white_spd.csv"):
+    for fname in ("luxeon_rebel_spd.csv", "white_spd.csv", "nichia_519a_spd.csv"):
         lines = [l for l in (ROOT / "data" / fname).read_text().splitlines() if not l.startswith("#")]
         names = lines[0].split(",")[1:]
         data = np.array([[float(v) for v in l.split(",")] for l in lines[1:]])

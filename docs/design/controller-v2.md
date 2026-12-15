@@ -504,8 +504,14 @@ Luminus SST-20-WH) on the LED board.
 same gamut and Rf. The S3 + PCA9685 and co-processor options have room for that; the ESP32
 does not.
 
-**Not yet modelled:** a cool (5000–6500 K) high-CRI white. Few high-power parts with an
-isolated thermal pad publish a spectrum for one (section 8).
+**A cool white** (Nichia NVSW519A-V1, 5700 K, R9080: Ra 93 typ, R9 ≥ 80; vector spectrum,
+traced at Ra 95, R9 99) is the only cool high-CRI part found that has both a published
+spectrum and an isolated thermal pad. As the board's single white it is no better than the
+4000 K. Each CCT keeps a worst case of ~1,370 lm and Rf ≈ 99. The 5700 K is brighter at
+4000/6500 K (1,500/1,479 lm) and a little less smooth. The 4000 K stays the pick. As a 15th
+channel the 5700 K adds ~200 lm (worst case 1,574 lm; 6500 K smoothness 0.09). With all three
+whites (16 LEDs) the board reaches 1,769 lm worst case and 1,928 lm at 4000 K
+([`out/whites/report.md`](../../tools/spectral/out/whites/report.md)).
 
 **Caveat on far-red and violets in whites:** the Rf-optimized whites run far-red at full duty.
 It is almost invisible (0.5 lm) and Rf barely notices it. That's ~1.3 W of input power (1.9 V × 0.67 A) for no measurable
@@ -559,8 +565,8 @@ Findings on the v1 board ([full report](../../tools/spectral/out/current7/report
    (for example, near-infrared/photobiomodulation or plant experiments)? For colour alone it
    adds nothing visible. Without far-red, the 14th channel could take a second white instead
    (simulated in `out/whites/report.md`: +160–220 lm and smoother whites, for 3.5 points of
-   gamut, all of it near-invisible deep red). Also: is a cool (5000–6500 K) high-CRI white worth
-   a channel? See section 6.3.
+   gamut, all of it near-invisible deep red). Past 14, a 5700 K white is the best 15th channel
+   (section 6.3).
 2. LED PWM: S3 + PCA9685 (3.2), the original ESP32 alone (3.4), or S3 + RP2040/RP2350
    co-processor (3.5)? The co-processor is the strongest if we accept a second firmware.
    With the whites simulated, 14 channels hold the recommended board. The ESP32 option stays

@@ -51,9 +51,19 @@ been flashed to hardware since the white-table change.
   isolated thermal path), traced from the datasheet's raster plot (`extract_raster_spd.py`).
   The traced curves give 2640 K / Ra 97 / R9 84 and 3860 K / Ra 98 / R9 96. Their flux is the
   85 °C minimum bin, against 25 °C typical for the Rebels, so their lumens are understated.
-- **Not modelled:** the Cree XP-G3 Broadcast 5700 K. CLD-DS139 has no spectrum for it (only the
-  70/80 CRI whites), contrary to what these notes said before. No cool high-CRI white is in the
-  library yet.
+- **Cool white (2026-12-15): Nichia NVSW519A-V1, 5700 K, R9080** (`white_5700`). Its spectrum is
+  vector, so `extract_nichia_spd.py` reads it exactly: 5690 K, Ra 95, R9 99. The datasheet rates
+  it Ra 90 minimum, 93 typical. It is the only cool high-CRI high-power part found with both a
+  published spectrum and an isolated thermal pad. The others fail:
+  - Cree XP-G3/XP-G4 Broadcast: no spectrum;
+  - XP-L2 Broadcast: an unscaled raster in a test report;
+  - Luminus and Bridgelux 95-CRI parts: stop at 4000 K;
+  - Samsung LH351 and OSRAM: ≤ 90 CRI.
+
+  As the single white on the 14-LED board it ties with the 4000 K, which stays the pick. As a
+  15th channel it adds ~200 lm.
+- **Not modelled:** the Cree XP-G3 Broadcast 5700 K. CLD-DS139 has no spectrum for it, only the
+  70/80 CRI whites.
 - 14-LED board: TM-30 Rf is unchanged (~99; differences of ±0.3 are optimizer noise). Each
   white adds ~200 lm (1312 → 1474–1533 lm worst case; both: 1695 lm) and makes the whites
   smoother (6500 K: 0.17 → 0.11).
@@ -98,9 +108,8 @@ been flashed to hardware since the white-table change.
 
 ## Next steps
 
-1. **High-CRI whites:** the warm and neutral ones are simulated (see above). Still to do: read
-   the `w13`–`w16` search results, and find a cool (5000–6500 K) high-CRI white with a
-   published spectrum. The XP-G3 Broadcast has none.
+1. **High-CRI whites:** done for 2700, 4000 and 5700 K (see above). A 14–16-of-18 search with
+   all three whites (`v14`–`v16`) is running on psychengine (`run_v.sh`).
 2. Digitize the far-red (Cree CLD-DS56) SPD: its FWHM is currently a guess (25 nm).
 3. Add a small power penalty to `white_best`/`gen_white_table.py`, so near-invisible channels
    are only used when they help.

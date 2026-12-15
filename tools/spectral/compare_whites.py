@@ -26,24 +26,36 @@ B14 = ("royal_blue", "blue", "cyan", "green", "lime", "amber", "pc_amber", "red_
        "violet_405", "violet_425", "sky_blue", "far_red")
 B8 = ("royal_blue", "cyan", "lime", "pc_amber", "red_orange", "violet_405", "sky_blue", "deep_red_670")
 CURRENT7 = ("royal_blue", "blue", "cyan", "green", "lime", "amber", "deep_red")
-WHITES = ("white_2700", "white_4000")
+WHITES = ("white_2700", "white_4000", "white_5700")
+# The recommended 14 (proposal §6.3): amber and 660 nm deep red out, 670 nm deep red and a white in.
+NEW14 = ("royal_blue", "blue", "cyan", "green", "lime", "pc_amber", "red_orange", "red", "violet_405",
+         "violet_425", "sky_blue", "deep_red_670", "far_red", "white_4000")
 
 
 def boards() -> list[tuple[str, tuple[str, ...]]]:
     out = [("current 7", CURRENT7)]
     for w in WHITES:
         out.append((f"current 7 + {w}", CURRENT7 + (w,)))
-    out.append(("current 7 + both whites", CURRENT7 + WHITES))
+    out.append(("current 7 + all three whites", CURRENT7 + WHITES))
     out.append(("14 balanced", B14))
     for w in WHITES:
         out.append((f"14 + {w} (15)", B14 + (w,)))
-    out.append(("14 + both whites (16)", B14 + WHITES))
+    out.append(("14 + 2700 and 4000 (16)", B14 + ("white_2700", "white_4000")))
     # Controls: any 15th LED adds lumens. Is a white better than another colour channel?
     for k in ("lime#2", "pc_amber#2", "deep_red_670"):
         out.append((f"14 + {k} (15, control)", B14 + (k,)))
     for w in WHITES:
         out.append((f"14 − far_red + {w}", tuple(k for k in B14 if k != "far_red") + (w,)))
-    out.append(("14 − far_red − violet_405 + both", tuple(k for k in B14 if k not in ("far_red", "violet_405")) + WHITES))
+    out.append(("14 − far_red − violet_405 + 2700 and 4000",
+                tuple(k for k in B14 if k not in ("far_red", "violet_405")) + ("white_2700", "white_4000")))
+    # The recommended 14 with a white: which CCT, and what a second (cool) white adds.
+    out.append(("new 14 (4000 K white)", NEW14))
+    for w in ("white_2700", "white_5700"):
+        out.append((f"new 14 with {w} for white_4000", tuple(k for k in NEW14 if k != "white_4000") + (w,)))
+    out.append(("new 14 + white_5700 (15)", NEW14 + ("white_5700",)))
+    out.append(("new 14 + white_2700 (15)", NEW14 + ("white_2700",)))
+    out.append(("new 14 − far_red + white_5700", tuple(k for k in NEW14 if k != "far_red") + ("white_5700",)))
+    out.append(("new 14 + 2700 and 5700 (16, three whites)", NEW14 + ("white_2700", "white_5700")))
     out.append(("8 balanced", B8))
     for w in WHITES:
         out.append((f"8 + {w} (9)", B8 + (w,)))
@@ -73,12 +85,14 @@ def main():
 
     L = ["# High-CRI whites: what they add", "",
          "Luminus SST-20-WH Gen 2 (2700 K and 4000 K, CRI > 95), spectra traced from the datasheet "
-         "(`extract_raster_spd.py`). Every LED at 700 mA. Metrics as in `select8.py`: *max lm* is the brightest "
+         "(`extract_raster_spd.py`), and Nichia NVSW519A-V1 5700 K R9080 (Ra 93 typ, R9 ≥ 80; "
+         "`extract_nichia_spd.py`). Every LED at 700 mA. Metrics as in `select8.py`: *max lm* is the brightest "
          "white on the Planckian locus at each CCT; *Rf ≥500 lm* is the best TM-30 Rf with the white at least "
          "that bright; *smooth* is the relative RMS difference from the reference illuminant of the smoothest "
          "white ≥ 500 lm (lower is better).", ""]
     groups = [("Current 7-LED board", lambda n: n.startswith("current")),
               ("14-LED board", lambda n: n.startswith("14")),
+              ("Recommended 14-LED board (§6.3) and the 5700 K white", lambda n: n.startswith("new")),
               ("8-LED board (S3 alone)", lambda n: n.startswith("8"))]
     for title, pred in groups:
         sel = [(n, k, r) for (n, k), r in zip(bs, rows) if pred(n)]

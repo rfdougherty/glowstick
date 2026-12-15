@@ -241,8 +241,8 @@ source = "Cree CLD-DS56 REV 25B (FWHM assumed 25 nm: not stated)"
 # wavelength bin: wl is just the spectral peak and wl_range is degenerate (no bin-spread draws).
 # The traced curves land at 2640 K / Duv -0.004 and 3860 K / -0.002 (Ra 97/98, R9 84/96).
 # Not modelled: the Cree XP-G3 Broadcast 5700 K (XPGDWT-Z1-B001-A0GE2, 95 CRI). CLD-DS139
-# Rev 21B plots only the 70/80 CRI whites, not the Broadcast part. Other cool high-CRI parts
-# haven't been searched yet.
+# Rev 21B plots only the 70/80 CRI whites, not the Broadcast part. The same holds for XP-G4
+# Broadcast; the XP-L2 Broadcast's only spectrum is an unscaled raster in a test report.
 
 [white_2700]
 part = "SST-20-WH27-A2-B4272"
@@ -271,6 +271,26 @@ unit = "lm"
 test_mA = 350
 vf = 2.7
 source = "Luminus SST-20-WH Gen 2 PDS-003367 Rev 06 (p2, p6, p8)"
+
+# Cool white: Nichia NVSW519A-V1 ("519A"), 5700 K, colour-rendering rank R9080: Ra 90 min /
+# 93 typ, R9 >= 80. 3.5 x 3.5 mm, separate die heat-sink pad, 2200 mA max. Its spectrum is a
+# vector plot (extract_nichia_spd.py -> data/nichia_519a_spd.csv). The trace gives 5690 K,
+# Duv +0.0015, Ra 95, R9 99, against the spec's xy (0.3287, 0.3417). Flux is typical at
+# Tj = 25 C (pulsed), like the Rebels, not a minimum bin at 85 C like the SST-20-WH.
+
+[white_5700]
+part = "NVSW519A-V1 (R9080, sm573)"
+model = "template"
+template = "nichia519a_5700"
+wl_type = "peak"
+wl = 449.0
+wl_range = [449.0, 449.0]
+fwhm = 121.0                # 50% span 441-562 nm (display only)
+flux = 390.0                # typ at 1050 mA, Tj 25 C
+unit = "lm"
+test_mA = 1050
+vf = 2.88
+source = "Nichia STS-DA1-6597E (p2 table, p25 spectrum)"
 
 # ---------------------------------------------------------------- boards
 

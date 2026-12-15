@@ -15,6 +15,7 @@ namespace {
 
 void printState() {
   const engine::Snapshot s = engine::snapshot();
+  if (s.light.flicker) Serial.printf("flicker %.1f Hz, %u%% contrast\n", s.light.flickerHz, s.light.flickerAmp);
   Serial.printf("%s %s bri=%u %s fps=%.0f temp=%lumV time=%s elev=%.1f sky=%s\n  out:", s.light.on ? "ON" : "OFF",
                 fx::name(s.light.effect), s.light.brightness, s.raw ? "(raw)" : "", s.fps, (unsigned long)s.tempMv,
                 s.timeValid ? "ok" : "unset", s.info.elevation, ha::skyText(s.info.event).c_str());
@@ -80,6 +81,16 @@ void console() {
     else if (line.endsWith("sunset")) start = day.set - 2400;
     else if (line.endsWith("noon")) start = day.noon;
     engine::setSunClock(speed < 1 ? 1 : speed, start);
+  } else if (line.startsWith("flicker")) {  // flicker <hz> [amplitude %] | flicker off
+    const engine::LightState l = engine::light();
+    if (line == "flicker off") engine::setFlicker(false, l.flickerHz, l.flickerAmp);
+    else if (line.length() > 8) {
+      const String rest = line.substring(8);
+      const int sp = rest.indexOf(' ');
+      const float hz = rest.toFloat();
+      const int amp = sp > 0 ? constrain(rest.substring(sp + 1).toInt(), 0, 100) : l.flickerAmp;
+      engine::setFlicker(true, hz > 0 ? hz : l.flickerHz, (uint8_t)amp);
+    } else engine::setFlicker(!l.flicker, l.flickerHz, l.flickerAmp);
   } else if (line == "on" || line == "off") {
     ha::Command c;
     c.kind = ha::Command::Kind::Light;
@@ -98,7 +109,7 @@ void console() {
   } else if (line.length()) {
     Serial.println(
         "commands: state | on | off | bri <0-255> | k <kelvin> | hs <hue> <sat> | fx <effect> | speed <0-100> |"
-        " int <0-100> | solo <led> [pct] | lapse <x> [sunrise|sunset|noon] | mqtt | net | reboot");
+        " int <0-100> | flicker <hz> [amp%] | flicker off | solo <led> [pct] | lapse <x> [sunrise|sunset|noon] | mqtt | net | reboot");
     return;
   } else {
     return;

@@ -6,7 +6,10 @@
 #include <Update.h>
 #include <esp_ota_ops.h>
 
+#include <cmath>
+
 #include "engine.h"
+#include "flicker.h"
 #include "leds.h"
 #include "mqtt_ha.h"
 #include "settings.h"
@@ -64,6 +67,10 @@ void stateJson(JsonDocument& d) {
   d["speed"] = l.speed;
   d["intensity"] = l.intensity;
   d["duration"] = l.durationMin;
+  d["flicker"] = l.flicker;
+  d["flicker_hz"] = roundf(l.flickerHz * 10) / 10;
+  d["flicker_amplitude"] = l.flickerAmp;
+  d["flicker_max_hz"] = flicker::kMaxHz;
   d["raw"] = s.raw;
   // What the LEDs are doing right now, logical (spectral) order.
   JsonObject out = d["out"].to<JsonObject>();
@@ -212,6 +219,14 @@ void begin() {
       k.kind = n.kind;
       k.value = constrain(b[n.key].as<float>(), n.lo, n.hi);
       engine::apply(k);
+    }
+    // Flicker overlay: {"flicker": true, "flicker_hz": 40, "flicker_amplitude": 50}
+    if (b["flicker"].is<bool>() || b["flicker_hz"].is<float>() || b["flicker_amplitude"].is<float>()) {
+      const engine::LightState l = engine::light();
+      const bool on = b["flicker"].is<bool>() ? b["flicker"].as<bool>() : l.flicker;
+      const float hz = b["flicker_hz"].is<float>() ? b["flicker_hz"].as<float>() : l.flickerHz;
+      const float amp = b["flicker_amplitude"].is<float>() ? b["flicker_amplitude"].as<float>() : l.flickerAmp;
+      engine::setFlicker(on, hz, (uint8_t)lroundf(std::isfinite(amp) ? constrain(amp, 0.0f, 100.0f) : 0.0f));
     }
     JsonDocument d;
     stateJson(d);

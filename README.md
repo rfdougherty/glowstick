@@ -31,7 +31,7 @@ I used a [Wemos S3 Mini](https://www.wemos.cc/en/latest/s3/s3_mini.html) for the
 The firmware (v0.2) is built with [PlatformIO](https://platformio.org/) on Arduino-ESP32 3.x (pioarduino), using the same patterns as the [thermosmart](../thermosmart) project: pure, unit-tested logic in `src/core/`, a Wi-Fi setup portal, a local web page and JSON API, and Home Assistant over MQTT discovery. The v0.1 Arduino sketch is kept in [archive/firmware-v0.1/](archive/firmware-v0.1/).
 
 ```bash
-pio test -e native                 # unit tests on your computer (colour, solar, effects, HA)
+pio test -e native                 # unit tests on your computer (colour, solar, effects, flicker, HA)
 pio run -t upload                  # flash the USB bench build (every LED capped at 35% duty)
 pio run -e lamp -t upload          # full-power build, for the lamp on its own 5 V supply
 pio run -e lamp_ota -t upload      # same, over Wi-Fi (glowstick.local)
@@ -60,6 +60,10 @@ pio device monitor                 # serial console: type "help"
 
 *Speed* and *Intensity* (0–100) shape each effect. The web page's Sun card shows today's simulated sky as a strip, with sunrise, sunset and the outlook ("spectacular rose", "foggy", …), and can play a sunrise, a sunset or a whole day as a fast preview.
 
+### Flicker
+
+A sinusoidal flicker can be laid over any effect, or over direct LED control, for flicker-light experiments such as 40 Hz. The web page's Flicker card sets the frequency (0.5–60 Hz) and the amplitude, which is Michelson contrast. Peaks stay at the effect's level and troughs fall to (1−m)/(1+m) of it, so the average light falls to 1/(1+m): half at 100% contrast. Because the gain never exceeds 1, flicker can't break the power limits or the USB cap. While flicker is on, the engine rewrites the duty every 1 ms. The PWM runs at 500 Hz, so the sine is a staircase of 2 ms steps, which is why the top frequency is 60 Hz. The waveform is a sine in PWM duty; it hasn't been checked with a photodiode, and at low brightness the driver rounds off short pulses. Flicker is always off after a reboot. Flicker at about 3–30 Hz can trigger seizures in people with photosensitive epilepsy.
+
 ### How colour works
 
 Each LED's CIE 1931 chromaticity and relative luminous output are in [src/core/color.cpp](src/core/color.cpp). A target colour is treated as a hue angle and saturation around D65: the ray from white through the target meets the gamut polygon between two adjacent LEDs, and the target is mixed exactly from that edge colour and a broad-spectrum white made from all seven LEDs. The mixing is linear in X+Y+Z, so there's no iteration and the result is exact. If you measure the LEDs, put the real numbers in that table.
@@ -85,8 +89,8 @@ Topics, the REST API and the serial console are documented in [docs/API.md](docs
 
 ```
 include/        board pin map, firmware version
-src/core/       colour mixing, sun position, sky model, effects, limits, HA payloads (pure C++, unit-tested)
-src/app/        engine (100 Hz render task), settings (NVS)
+src/core/       colour mixing, sun position, sky model, effects, flicker, limits, HA payloads (pure C++, unit-tested)
+src/app/        engine (100 Hz render task, 1 kHz while flickering), settings (NVS)
 src/hal/        LED PWM driver (the only code that touches the LEDC peripheral)
 src/net/        Wi-Fi + OTA, web server and API, MQTT
 data/           web page (embedded in the firmware)
@@ -100,6 +104,7 @@ TODO:
 - Measure the LED spectra and put real chromaticities and flux in the colour table
 - Thermistor calibration and an over-temperature cutoff
 - More effects (e.g. weather-driven sky from Home Assistant's cloud cover)
+- Measure the flicker waveform with a photodiode; expose flicker to Home Assistant
 
 ## Enclosure
 

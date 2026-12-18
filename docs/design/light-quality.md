@@ -10,32 +10,27 @@ brightness, flicker precision), and nothing that leaves the light unchanged.
 
 ## 1. Conclusion
 
-**16 LEDs**, with one open choice: **far-red**. Both candidates use 16 channels, the hardware
-ceiling ([hardware.md](hardware.md)).
+**16 LEDs, no far-red:** the current 7 minus the 660 nm deep red, plus PC amber, red-orange,
+red, violets at 405 and 425 nm, sky blue, a 670 nm deep red, and three high-CRI whites (2700,
+4000 and 5700 K). Sixteen channels is the hardware ceiling ([hardware.md](hardware.md)).
 
-- **A, no far-red:** the current 7 minus the 660 nm deep red, plus PC amber, red-orange, red,
-  violets at 405 and 425 nm, sky blue, a 670 nm deep red, and three high-CRI whites (2700,
-  4000 and 5700 K).
-- **B, with far-red:** the current 7 (keeping the 660 nm deep red) plus PC amber, red-orange,
-  red, both violets, sky blue, far-red (730 nm), and the 4000 and 5700 K whites.
+| | v1 (7 LEDs) | v2 (16 LEDs) |
+|---|---|---|
+| Gamut, share of all visible chromaticities (u′v′) | 77.7% | **90.6%** |
+| Brightest white (worst of 2700/4000/6500 K) | 503 lm | **1,968 lm** |
+| TM-30 Rf, whites ≥ 800 lm (worst CCT) | can't reach 800 lm | **99.0** |
+| R9 (saturated red), fidelity whites | 86 | **97–99** |
+| Fidelity whites' brightness (max Rf, 2700/4000/6500 K) | ~300 lm | **1,188–1,236 lm** |
+| Smoothness, mean of three CCTs (0 = identical to daylight/blackbody) | 0.54 | **0.19** |
 
-| | v1 (7 LEDs) | A: no far-red | B: with far-red |
-|---|---|---|---|
-| Gamut, share of all visible chromaticities (u′v′) | 77.7% | 90.6% | **93.1%** |
-| Brightest white (worst of 2700/4000/6500 K) | 503 lm | **1,968 lm** | 1,806 lm |
-| TM-30 Rf, whites ≥ 800 lm (worst CCT) | can't reach 800 lm | **99.0** | 98.7 |
-| R9 (saturated red), fidelity whites | 86 | **98** | 96 |
-| Fidelity whites' brightness (max Rf, 2700/4000/6500 K) | ~300 lm | **1,188–1,236 lm** | 1,087–1,124 lm |
-| Smoothness, mean of three CCTs (0 = identical to daylight/blackbody) | 0.54 | **0.19** | 0.22 |
+**Far-red was considered and dropped** (section 2.2). It would add 2.5 points of gamut, but
+those colours can only be made at ~1–5 lm, and at 16 channels it would cost a white: 160 lm
+of peak brightness and some smoothness.
 
-**The far-red trade** (section 2.2): B gains 2.5 points of gamut, but only at very low
-luminance. A loses ~8% of its peak brightness and a little smoothness. Both render white
-equally well.
-
-The figures below show board A, and the first two compare it with v1. They are made by
+The figures below show v2, and the first two compare it with v1. They are made by
 [`design_figures.py`](../../tools/spectral/design_figures.py).
 
-![Gamut, A against v1](../../tools/spectral/out/design/gamut_v1_v2.png)
+![Gamut, v2 against v1](../../tools/spectral/out/design/gamut_v1_v2.png)
 
 *The v2 gamut (solid) against v1 (dotted, lightened) in CIE 1976 u′v′, the more nearly
 perceptually uniform chromaticity space. v2 adds the violet corner, the sky-blue and cyan edge,
@@ -64,9 +59,9 @@ phosphor-converted ones below (on a different scale). The 405 nm violet emits th
 any LED but almost no lumens. No narrow-band LED exists at 550–575 or 600–610 nm, so lime, PC
 amber and the whites fill that range.*
 
-## 2. The boards
+## 2. The board
 
-### 2.1 Board A (no far-red)
+### 2.1 LEDs and white light
 
 | # | LED | Part | lm at 700 mA (model) | Datasheet |
 |---|---|---|---|---|
@@ -87,9 +82,7 @@ amber and the whites fill that range.*
 | 15 | violet 425 nm | Lumileds L1C1-VLT1000000000 (LUXEON C) | 8 | DS144 |
 | 16 | violet 405 nm | Luminus SST-10-UV-A130-G405-00 | 0.7 | PDS-002674 |
 
-Board B replaces the 670 nm deep red (LUXEON C ES) with the 660 nm Rebel deep red
-(LXM3-PD01, 33 lm) and the 2700 K white with far-red (Cree XPEBFR-L1-0000-00C01, 730 nm,
-0.5 lm; Cree CLD-DS56). Every part has an electrically neutral or isolated thermal pad, which a shared MCPCB needs.
+Every part has an electrically neutral or isolated thermal pad, which a shared MCPCB needs.
 The datasheet links are in [the archived handoff](archive/HANDOFF-2026-12-15.md#led-datasheets-found-by-the-research-2026-12-13).
 Full results: [`out/f16_brightest/report.md`](../../tools/spectral/out/f16_brightest/report.md).
 
@@ -115,11 +108,19 @@ at 97.6–98.8. The result doesn't depend on lucky bins.
 **Conservative flux.** The SST-20 whites are modelled at their 85 °C minimum flux bin. The
 Rebels and the Nichia are modelled at 25 °C typical.
 
-### 2.2 Far-red: open decision
+### 2.2 Why no far-red (decided 2026-12-15)
 
-![Gamut, B against A](../../tools/spectral/out/design_farred/gamut_v1_v2.png)
+The best 16-LED board *with* far-red (730 nm, Cree XP-E2), by the same selection rule, keeps the
+660 nm deep red and drops the 670 nm deep red and the 2700 K white:
 
-*Board B (solid) against board A (dotted), in u′v′. The two hulls coincide except for a thin
+| 16 LEDs | gamut | brightest white | Rf, whites ≥ 800 lm | R9 | fidelity whites | smoothness |
+|---|---|---|---|---|---|---|
+| **chosen: no far-red** | 90.6% | **1,968 lm** | **99.0** | **98** | **1,188–1,236 lm** | **0.19** |
+| with far-red | **93.1%** | 1,806 lm | 98.7 | 96 | 1,087–1,124 lm | 0.22 |
+
+![Gamut, with far-red against without](../../tools/spectral/out/design_farred/gamut_v1_v2.png)
+
+*The far-red board (solid) against the chosen board (dotted), in u′v′. The two hulls coincide except for a thin
 wedge along the line of purples, from the 405 nm violet to the red end, and the tip beyond
 the 670 nm deep red.*
 
@@ -129,17 +130,16 @@ What the 2.5 points are:
   red. In xy they're only 0.01 apart, because the spectrum locus bunches up past 650 nm. Most
   of the extra u′v′ area is the purple wedge, not a new red.
 - **Brightness.** Far-red emits 766 mW but only 0.5 lm at 700 mA; the eye barely sees 730 nm.
-  Sampling 400 chromaticities inside the wedge, the brightest mix B can make there is **1 lm
-  (median), 5 lm (90th percentile), 25 lm at most**. Just inside A's hull, the same purples
+  Sampling 400 chromaticities inside the wedge, the brightest mix the far-red board can make there is **1 lm
+  (median), 5 lm (90th percentile), 25 lm at most**. Just inside the chosen board's hull, the same purples
   reach ~25 lm. So the wedge holds real colours, but they are about 20× dimmer than their
   neighbours.
-- **What it costs.** At 16 channels, far-red takes the place of a white: B is 162 lm dimmer
-  at peak, its fidelity whites are ~100 lm dimmer and spikier, and R9 drops from 98 to 96.
-- **Beyond colour.** Far-red has uses the colour metrics don't see: photobiology and plant
-  experiments, or 730 nm in the sunset effects. If any of these matter, B is the board.
+- **What it costs.** At 16 channels, far-red takes the place of a white: the board is 162 lm
+  dimmer at peak, its fidelity whites are ~100 lm dimmer and spikier, and R9 drops from 98 to 96.
 
-Without a non-colour reason, A gives more light. With one, B costs little. Figures for B
-(white spectra, LED spectra) are in `tools/spectral/out/design_farred/`.
+The extra gamut is real but too dim to be worth a white, so far-red is out. (Its non-colour uses,
+such as photobiology or plant experiments, aren't goals for this lamp.) Figures for the far-red
+board are in `tools/spectral/out/design_farred/`.
 
 ## 3. How it was modelled
 
@@ -189,7 +189,7 @@ of at least 800 lm, then the brightest white:
 |---|---|---|---|---|
 | v1 (7) | 77.7% | 503 lm | can't reach 800 lm | 0.54 |
 | 13 | *search running* | | | |
-| 14 | *search running* | | | |
+| 14 | 90.6% | 1,585 lm | 98.5 | 0.23 |
 | 15 | 90.6% | 1,793 lm | 98.9 | 0.21 |
 | **16** | **90.6%** | **1,968 lm** | **99.0** | **0.19** |
 
@@ -197,9 +197,8 @@ of at least 800 lm, then the brightest white:
   ≥ 800 lm whites at Rf 98. The extra channels buy brightness and smoothness.
 - **Past 14, only whites help**, and each white adds ~200–300 lm and smoother whites at the same
   gamut and Rf. With all three, 16 LEDs reach ~2,000 lm.
-- With far-red, the same rule picks board B at 16 (93.1%, 1,806 lm, Rf 98.7, smoothness 0.22)
-  and, at 15, B minus amber with the 2700 K white in place of the 4000 K (93.1%, 1,597 lm,
-  Rf 98.9).
+- With far-red (section 2.2), the same rule reaches 93.1% gamut at 16 LEDs with 1,806 lm,
+  and at 15 with 1,597 lm.
 - **16 is where every measure peaks together.** It's also the hardware ceiling
   ([hardware.md](hardware.md#2-microcontroller-raspberry-pi-pico-2-w)).
 - The best 15 is the 16 without the 2700 K white: the same gamut, Rf 98.9 and R9 97, 1,793 lm,

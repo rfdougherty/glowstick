@@ -706,7 +706,7 @@ Findings on the v1 board ([full report](../../../tools/spectral/out/current7/rep
 
 ## 8. Open questions
 
-1. Confirm the 16-LED set (section 6.3). **Far-red was proposed for dropping** (2026-12-15; since reopened, see [light-quality.md](../light-quality.md#22-far-red-open-decision)): it adds
+1. Confirm the 16-LED set (section 6.3). **Far-red is dropped** (decided 2026-12-15; the trade study is in [light-quality.md](../light-quality.md#22-why-no-far-red-decided-2026-12-15)): it adds
    nothing visible, and the gamut it held was 2.5 points of near-invisible deep red. Should we
    give up a channel for a spare? 15 LEDs (no 2700 K white) keeps the gamut and Rf at 1,793 lm.
 2. MCU and LED PWM: S3 + PCA9685 (3.2), the original ESP32 alone (3.4), S3 + RP2040/RP2350

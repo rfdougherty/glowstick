@@ -24,15 +24,14 @@ options and search history are in [archive/](archive/).
 
 ## Where things stand
 
-- **Decided:** Raspberry Pi Pico 2 W as the single MCU ([hardware.md](hardware.md)); 16 LEDs.
-- **Open: far-red** ([light-quality.md §2.2](light-quality.md#22-far-red-open-decision)). Board A
-  (no far-red): 90.6% gamut, 1,968 lm. Board B (with far-red): 93.1%, 1,806 lm. B's extra gamut
-  is a thin wedge of purples and deep reds that can reach only ~1–5 lm.
+- **Decided:** Raspberry Pi Pico 2 W as the single MCU ([hardware.md](hardware.md)); 16 LEDs;
+  **no far-red** ([light-quality.md §2.2](light-quality.md#22-why-no-far-red-decided-2026-12-15)):
+  its extra 2.5 points of gamut can only reach ~1–5 lm, and it would cost a white (~160 lm).
 - **Nothing built yet.** The firmware still targets the v1 board (ESP32-S3, 7 LEDs). Native
   tests pass; it has not been flashed since the white-table change.
-- **Searches:** with far-red, `v15`/`v16` done on psychengine and `v14` running there; without
-  far-red (`--exclude far_red`), f15/f16 done, f14 running locally, f13 queued on psychengine
-  (`run_f13.sh`, waits for `run_v.sh`). The 13/14 rows in light-quality.md §3.3 are filled in
+- **Searches:** without far-red (`--exclude far_red`), f14–f16 done locally, f13
+  running on psychengine (`run_f13.sh`). With far-red, `v15`/`v16` done; `v14` was stopped
+  once far-red was dropped. The 13 row in light-quality.md §3.3 is filled in
   when they finish.
 - **Design figures:** `tools/spectral/design_figures.py` → `tools/spectral/out/design/`.
 - **Git-ignored results the docs link to** must be committed with `git add -f`:

@@ -28,7 +28,7 @@ I used a [Wemos S3 Mini](https://www.wemos.cc/en/latest/s3/s3_mini.html) for the
 
 ### Next: controller v2
 
-The [v2 design](docs/design/hardware.md) aims for the best full-spectrum, widest-gamut lamp we can build. A [Raspberry Pi Pico 2 W](https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf) on our own board drives 16 LEDs with 16-bit, phase-aligned hardware PWM, through PAM2804 buck LED drivers (one per LED, as in [MultiSpectLED](https://github.com/benkrasnow/MultiSpectLED)). I²C sensors measure LED power and temperature. [Simulation](docs/design/light-quality.md) recommends 16 LEDs: the current 7 plus PC amber, red-orange, red, two violets, sky blue and high-CRI whites, with one open choice, far-red. It predicts 91–93% of visible chromaticities against 78% now, TM-30 Rf ≈ 99 whites, and up to ~1,800–1,970 lm.
+The [v2 design](docs/design/hardware.md) aims for the best full-spectrum, widest-gamut lamp we can build. A [Raspberry Pi Pico 2 W](https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf) on our own board drives 16 LEDs with 16-bit, phase-aligned hardware PWM, through PAM2804 buck LED drivers (one per LED, as in [MultiSpectLED](https://github.com/benkrasnow/MultiSpectLED)). I²C sensors measure LED power and temperature. [Simulation](docs/design/light-quality.md) recommends 16 LEDs: the current 7 minus the 660 nm deep red, plus PC amber, red-orange, red, two violets, sky blue, a 670 nm deep red, and three high-CRI whites (no far-red: its extra gamut is too dim to be worth a channel). It predicts about 91% of visible chromaticities against 78% now, TM-30 Rf ≈ 99 whites, and up to ~1,970 lm.
 
 ### Spectral simulation
 

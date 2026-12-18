@@ -11,7 +11,7 @@ PCA9685, the original ESP32, S3 + RP2040 co-processor) are in the
   soldered onto our own board. One chip drives all 16 LEDs with **16-bit, phase-aligned
   hardware PWM**, with no PWM expander and no co-processor.
 - **LEDs: 16** ([light-quality.md](light-quality.md)), one PWM channel each, which is every PWM
-  channel the module has. Whether one of them is far-red is still open; either board uses 16.
+  channel the module has.
 - **LED drivers:** one [PAM2804][pam] synchronous buck constant-current driver per LED, as in Ben
   Krasnow's [MultiSpectLED](https://github.com/benkrasnow/MultiSpectLED), at 667 mA.
 - **Sensing:** an INA228 power monitor on the LED rail and a TMP117 on the LED board, on I²C. The
@@ -221,9 +221,7 @@ minimum duty. 40 Hz flicker needs the same measurement.
 - **Our own aluminium MCPCB** (JLCPCB makes them) with 16 footprints in six package families:
   Rebel for 9 LEDs; LUXEON C (2.0 × 2.0 mm) for the 425 nm violet and sky blue; LUXEON C ES for
   the 670 nm deep red; Luminus SST-10 (3.5 × 3.5 mm) for the 405 nm violet; Luminus SST-20 for
-  the 2700 and 4000 K whites; Nichia 519A for the 5700 K white. (Board B, with far-red, swaps
-  the LUXEON C ES deep red and the 2700 K white for a Rebel 660 nm deep red and a Cree XP-E2
-  far-red, 3.45 × 3.45 mm.) Every thermal pad is electrically
+  the 2700 and 4000 K whites; Nichia 519A for the 5700 K white. Every thermal pad is electrically
   neutral or isolated. MultiSpectLED learned this the hard way when the Luxeon IR LEDs' pads
   turned out to be tied to the anode.
 - **Drivers on the LED board** (recommended). Only the 5 V rail, ground, I²C and the 16 EN lines
@@ -277,8 +275,8 @@ Also:
 
 1. **Power input:** USB-C PD at 20 V with an on-board 5 V buck (recommended), or a 5 V / 8 A
    adapter?
-2. **Far-red** (board A or B, [light-quality.md §2.2](light-quality.md#22-far-red-open-decision)).
-   Either way 16 channels; 15 would leave one spare (A: 1,793 lm without the 2700 K white).
+2. **16 LEDs or 15?** 15 (no 2700 K white) keeps the gamut and Rf at 1,793 lm against 1,968 lm,
+   and leaves one spare PWM channel.
 3. **Drive current:** 667 mA (same as v1) or 700 mA? The AlInGaP colours (amber, red) are rated
    700 mA DC, so 667 mA leaves a little margin.
 4. The 405 nm violet's forward-voltage headroom at 667 mA (section 4.2).

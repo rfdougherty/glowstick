@@ -29,10 +29,9 @@ options and search history are in [archive/](archive/).
   its extra 2.5 points of gamut can only reach ~1–5 lm, and it would cost a white (~160 lm).
 - **Nothing built yet.** The firmware still targets the v1 board (ESP32-S3, 7 LEDs). Native
   tests pass; it has not been flashed since the white-table change.
-- **Searches:** without far-red (`--exclude far_red`), f14–f16 done locally, f13
-  running on psychengine (`run_f13.sh`). With far-red, `v15`/`v16` done; `v14` was stopped
-  once far-red was dropped. The 13 row in light-quality.md §3.3 is filled in
-  when they finish.
+- **Searches:** without far-red (`--exclude far_red`), f13–f16 all done (f13 on
+  psychengine, the rest locally); results in light-quality.md §3.3. With far-red, `v15`/`v16`
+  done; `v14` was stopped once far-red was dropped.
 - **Design figures:** `tools/spectral/design_figures.py` → `tools/spectral/out/design/`.
 - **Git-ignored results the docs link to** must be committed with `git add -f`:
   `out/design*/*.png`, `out/[fv]1*/report.md`, `out/[fv]1*/pareto.png` and `out/f16_brightest/`.

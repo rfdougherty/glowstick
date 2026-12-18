@@ -188,14 +188,14 @@ of at least 800 lm, then the brightest white:
 | LEDs | gamut (visible, u′v′) | brightest white | Rf, whites ≥ 800 lm | smoothness |
 |---|---|---|---|---|
 | v1 (7) | 77.7% | 503 lm | can't reach 800 lm | 0.54 |
-| 13 | *search running* | | | |
+| 13 | 90.6% | 1,373 lm | 98.7 | 0.21 |
 | 14 | 90.6% | 1,585 lm | 98.5 | 0.23 |
 | 15 | 90.6% | 1,793 lm | 98.9 | 0.21 |
 | **16** | **90.6%** | **1,968 lm** | **99.0** | **0.19** |
 
 - Earlier searches (8–15 LEDs) found that 8–12 LEDs can reach the full gamut, but not with
   ≥ 800 lm whites at Rf 98. The extra channels buy brightness and smoothness.
-- **Past 14, only whites help**, and each white adds ~200–300 lm and smoother whites at the same
+- **Past 14, only whites help**, and each added channel adds ~175–215 lm and smoother whites at the same
   gamut and Rf. With all three, 16 LEDs reach ~2,000 lm.
 - With far-red (section 2.2), the same rule reaches 93.1% gamut at 16 LEDs with 1,806 lm,
   and at 15 with 1,597 lm.

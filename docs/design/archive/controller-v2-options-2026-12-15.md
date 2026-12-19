@@ -1,7 +1,11 @@
 # Glowstick controller v2: design proposal
 
-**Status:** draft for discussion (2026-12-15). Section 6 recommends 14 LEDs, from the
-simulations in [`tools/spectral`](../../tools/spectral/); LED spectra are still datasheet
+> **Archived 2026-12-15.** This is the options analysis that led to the current design: four
+> MCU/PWM architectures, and the LED searches with and without far-red. The current documents
+> are [light-quality.md](../light-quality.md) and [hardware.md](../hardware.md).
+
+**Status:** draft for discussion (2026-12-15). Section 6 recommends 16 LEDs (far-red dropped), from the
+simulations in [`tools/spectral`](../../../tools/spectral/); LED spectra are still datasheet
 models until the spectrometer measures them.
 
 **Goal:** the best full-spectrum, widest-gamut lamp we can build. It is deliberately
@@ -13,13 +17,14 @@ brightness, flicker precision). We don't add complexity that leaves the light un
 - **Microcontroller:** an Espressif [ESP32-S3-WROOM-1U-N16R2][wroom] module on our own board,
   replacing the Wemos S3 Mini. The module is certified, has a U.FL antenna connector and plenty
   of GPIO.
-- **LEDs: 14** (section 6): the current 7 without amber and the 660 nm deep red, plus PC amber,
-  red-orange, red, two violets (405 and 425 nm), sky blue, a 670 nm deep red, far-red and a
-  4000 K high-CRI white. Simulated: 93% of all visible chromaticities (v1: 78%), white light
-  at TM-30 Rf ≈ 99, and up to ~1,370 lm of white (v1: ~500 lm).
+- **LEDs: 16** (section 6): the current 7 without the 660 nm deep red, plus PC amber,
+  red-orange, red, two violets (405 and 425 nm), sky blue, a 670 nm deep red and three
+  high-CRI whites (2700, 4000 and 5700 K). No far-red. Simulated: 90.6% of all visible
+  chromaticities (v1: 78%), white light at TM-30 Rf ≈ 99, and up to ~1,970 lm of white
+  (v1: ~500 lm).
 - **LED channels:** the 8 brightest LEDs use the S3's LEDC peripheral at 14-bit/500 Hz. The
-  other 6 use a [PCA9685][pca] 16-channel 12-bit PWM controller, clocked from the S3 so its PWM
-  stays in lockstep with the LEDC channels (section 3.2). 10 PCA9685 channels stay spare.
+  other 8 use a [PCA9685][pca] 16-channel 12-bit PWM controller, clocked from the S3 so its PWM
+  stays in lockstep with the LEDC channels (section 3.2). 8 PCA9685 channels stay spare.
 - **LED drivers:** one [PAM2804][pam] synchronous buck constant-current driver per LED, as in Ben
   Krasnow's [MultiSpectLED](https://github.com/benkrasnow/MultiSpectLED). These replace the
   linear MOSFET current sinks.
@@ -27,17 +32,21 @@ brightness, flicker precision). We don't add complexity that leaves the light un
   on the LED board. The firmware then limits power and temperature from measurements, not
   from estimates based on duty.
 - **Alternative MCU (section 3.4):** the original ESP32 (ESP32-WROOM-32UE) has 16 LEDC
-  channels, enough for all 14 LEDs on-chip at 16-bit with no PCA9685 and no clock sync. It
-  costs a USB-UART bridge, native USB and any room to grow past 14. Or keep the S3 and
+  channels, but its clean GPIO caps it at 14 LEDs: enough for a 14-LED board, not the
+  recommended 16. It costs a USB-UART bridge and native USB. Or keep the S3 and
   give the LEDs a dedicated RP2040/RP2350 co-processor (section 3.5): 16-bit, aligned by
   construction, and independent of the S3, at the cost of a second firmware. Undecided
   (section 8).
+- **Alternative MCU, one chip (section 3.6):** a Raspberry Pi Pico 2 W (RP2350 + Wi-Fi)
+  drives up to 16 LEDs with 16-bit, phase-aligned PWM and needs no PWM helper at all. It is
+  the simplest hardware. It costs a 70 °C rating, an on-module antenna, a 16-LED ceiling, and a
+  port of the network half of the firmware.
 - **Power:** the LEDs run only from the DC input, never from USB, so plugging in USB to program
   the board can't overload a port.
 
 ## 2. Why change
 
-What's wrong with the v1 board, from the [README](../../README.md#measurements) measurements:
+What's wrong with the v1 board, from the [README](../../../README.md#measurements) measurements:
 
 | v1 problem | Effect | v2 fix |
 |---|---|---|
@@ -115,8 +124,9 @@ PCA9685 would apply updates at an unknown point within its cycle: up to ~8% phas
 ### 3.4 Alternative: original ESP32 (ESP32-WROOM-32UE), all 14 channels on-chip
 
 The original ESP32's LEDC peripheral has **16 channels**, 8 high-speed and 8 low-speed, all
-clocked from the 80 MHz APB clock ([ESP-IDF LEDC docs][ledc32]). That covers the recommended 14
-LEDs with no PCA9685.
+clocked from the 80 MHz APB clock ([ESP-IDF LEDC docs][ledc32]). That would cover a 14-LED
+board with no PCA9685. The recommended board now has 16 (section 6.3), which this option can't
+drive.
 
 | | S3 + PCA9685 (sections 3.1–3.2) | ESP32-WROOM-32UE |
 |---|---|---|
@@ -127,7 +137,7 @@ LEDs with no PCA9685.
 | Firmware | two PWM back ends | one, as today |
 | Parts | + PCA9685, EXTCLK trace, OE pull-up | + USB-UART bridge (e.g. CP2102N) and a 2-transistor auto-reset circuit |
 | USB | native: serial, flashing and JTAG on one port | UART bridge for serial and flashing; JTAG needs an external probe |
-| LED channels available | 24 (10 spare) | **14 is the ceiling**: limited by clean GPIO, not LEDC (below) |
+| LED channels available | 24 (8 spare) | **14 is the ceiling**: limited by clean GPIO, not LEDC (below) |
 | Chip | ESP32-S3 (2021), BLE 5 | ESP32 (2016), BT Classic + BLE 4.2 |
 | Ambient rating | 85 °C (N16R2) | 85 °C (-UE N4/N8/N16) |
 
@@ -173,10 +183,9 @@ committing.
 
 **Trade-off.** For exactly 14 LEDs, the ESP32 is simpler and better at the PWM itself: 16-bit
 everywhere, one clock, no second chip, and no CLK_OUT question to settle. The S3 hybrid costs
-more design effort to sync, but keeps native USB/JTAG, a newer chip, and 10 spare channels.
-Section 6 found that nothing improves past 14 *of the candidates simulated*. The high-CRI
-white LEDs (Cree XP-G3 5700 K, Luminus SST-20 2700 K) haven't been simulated yet. If they
-earned channels, the ESP32 would have no pins left for them.
+more design effort to sync, but keeps native USB/JTAG, a newer chip, and spare channels.
+With the high-CRI whites simulated, the best board has 16 LEDs (section 6), so the ESP32
+would mean settling for a 14-LED board.
 
 ### 3.5 Alternative: S3 + an RP2040/RP2350 LED co-processor
 
@@ -195,7 +204,7 @@ before relying on more than 16.
 
 **What moves to the co-processor:**
 
-- The PWM outputs, 14 used and 2 spare.
+- The PWM outputs: all 16, none spare.
 - Flicker synthesis: the S3 sends frequency, depth and phase; the co-processor computes the
   sine at ≥ 1 kHz, in lockstep with its own PWM.
 - Per-channel duty linearization (section 4.4) and temporal dithering beyond 16 bits for the
@@ -208,7 +217,7 @@ before relying on more than 16.
   These keep working if the S3 crashes, reboots or is being reflashed.
 
 **Link.** SPI from the S3 (any pins through the GPIO matrix), with the S3 as master. A full
-14-channel update is ~28 bytes plus framing, about 25 µs at 10 MHz. With a CRC and a
+16-channel update is ~32 bytes plus framing, about 25 µs at 10 MHz. With a CRC and a
 sequence number, a corrupted or missed frame is detected and dropped. Proposed S3 pins, from
 section 3.1's spares, freed by dropping the PCA9685:
 
@@ -255,20 +264,141 @@ toolchain.
 
 **Comparison of the three PWM options:**
 
-| | S3 + PCA9685 (3.2) | ESP32 only (3.4) | S3 + RP2040 (3.5) |
-|---|---|---|---|
-| Resolution at 500 Hz | 14-bit / 12-bit | 16-bit | 16-bit, more with dithering |
-| Sync for flicker | EXTCLK from the S3, unconfirmed | one clock | one clock, flicker computed locally |
-| LED channels | 24 | 14 (pin-limited) | 16 hardware, more via PIO |
-| Native USB / JTAG | yes | no (UART bridge) | yes |
-| Firmware images | 1 | 1 | 2 |
-| LEDs safe if the main MCU crashes | outputs hold their last state | no | yes: watchdog, thermal and power limits |
-| Extra parts | PCA9685 | USB-UART bridge + auto-reset | RP2040 + flash + crystal (or RP2354) |
+| | S3 + PCA9685 (3.2) | ESP32 only (3.4) | S3 + RP2040 (3.5) | Pico 2 W only (3.6) |
+|---|---|---|---|---|
+| Resolution at 500 Hz | 14-bit / 12-bit | 16-bit | 16-bit, more with dithering | 16-bit, more with dithering |
+| Sync for flicker | EXTCLK from the S3, unconfirmed | one clock | one clock, flicker computed locally | one clock, flicker on its own core |
+| LED channels | 24 | 14 (pin-limited) | 16 hardware, more via PIO | 16 hardware (none spare), more via PIO |
+| Native USB / JTAG | yes | no (UART bridge) | yes | USB yes; SWD debug |
+| Firmware images | 1 | 1 | 2 | 1 |
+| LEDs safe if the main MCU crashes | outputs hold their last state | no | yes: watchdog, thermal and power limits | hardware watchdog and thermal cutoff, same chip |
+| Extra parts | PCA9685 | USB-UART bridge + auto-reset | RP2040 + flash + crystal (or RP2354) | none |
+| Ambient rating | 85 °C | 85 °C | 85 °C | **70 °C** |
+| Antenna | U.FL | U.FL | U.FL | on-module only |
+| Firmware port | small | small | new co-processor image | **all of `net/`, settings, the HAL** (3.6) |
 
 **Assessment.** If we accept maintaining a second small firmware, this is the strongest
 option. It is the only one with all of: native USB, 16-bit dimming, sync by construction,
-room past 14 channels, and LED safety that doesn't depend on the Wi-Fi MCU. The original
-ESP32 stays the simplest if 14 channels is final.
+room past 16 channels (PIO), and LED safety that doesn't depend on the Wi-Fi MCU. The Pico 2 W
+(section 3.6) gets the same PWM with one chip, if 16 channels is the limit.
+
+### 3.6 Alternative: Raspberry Pi Pico 2 W, one chip
+
+Replace the S3 and every PWM helper with one [Raspberry Pi Pico 2 W][p2w]: an RP2350A
+microcontroller (two Cortex-M33 cores at 150 MHz, 520 KB SRAM, 4 MB flash) plus an Infineon
+CYW43439 radio (2.4 GHz 802.11n, Bluetooth 5.2) on a 51 × 21 mm module with castellated edges.
+It reflow-solders onto our board like the WROOM. It has the co-processor's PWM (section 3.5)
+with no second chip, no second firmware and no link between them. The price is a rewrite of the
+network half of the firmware and three conflicts with criteria this document set earlier.
+
+**Conflicts with earlier choices:**
+
+- **Temperature: −20 to +70 °C**, including self-heating (Pico 2 W datasheet §2.3; the product
+  brief says 85 °C, so design to 70). Section 3 rejected the octal-PSRAM WROOM variants for
+  65 °C. That margin is acceptable only if the controller board stays away from LED and driver
+  heat. It fits section 8's open question 4 with the drivers on the LED board, and a cool
+  controller board in the base.
+- **Antenna: on the module only.** No U.FL option is documented. The datasheet asks for the
+  antenna end at a board edge, nothing in its 14 × 9 mm keepout, and no metal around it. The v1
+  enclosure is printed plastic, so this works if the antenna end faces away from the heatsink.
+  Section 3 chose U.FL precisely to put the antenna anywhere.
+- **Size: 51 × 21 mm**, against the ~45 × 35 mm board target in section 2. The board grows to
+  roughly 60 × 40 mm. The 110 mm enclosure has room.
+
+**PWM** (RP2350 datasheet §12.5):
+
+- The RP2350 has 12 PWM slices, but only slices 0–7 reach pins on the QFN-60 RP2350A. GPIO16–29
+  repeat the slices of GPIO0–15. That gives **16 independent outputs** (8 slices × A/B), each
+  with a 16-bit counter and a fractional clock divider. At 500 Hz that's full 16-bit resolution
+  on every channel.
+- One write to the EN register starts all slices together (`pwm_set_mask_enabled`), and they
+  then run in lockstep from one clock. Compare and TOP values are double-buffered and applied
+  at the wrap, so duty changes never glitch.
+- The radio uses GPIO23, 24, 25 and 29, which are channels 3B, 4A, 4B and 6B. Those channels are
+  still reachable on GPIO7, 8, 9 and 13. **So 16 LEDs fit exactly, with none spare.** The PIO
+  state machines can generate more PWM, but would need the GPIO16–22 pins that carry I²C below.
+- **Sixteen is the ceiling for this option.** Section 6 now chooses at most 16 LEDs.
+
+**Pin map:**
+
+| GPIO | Function | Notes |
+|---|---|---|
+| 0–15 | LED 1–16 EN | GPIO *n* = slice *n*/2, channel A (even) or B (odd). EN pull-down on each (below) |
+| 20 / 21 | I²C0 SDA / SCL | INA228 and TMP117; 2.2 kΩ pull-ups |
+| 16 | INA228 ALERT | |
+| 17 | TMP117 ALERT | also gates the LED rail enable in hardware (section 3.3) |
+| 18, 19, 22 | spare | button or encoder |
+| 26–28 | spare, ADC0–2 | e.g. an optional light sensor |
+| 23–25, 29 | radio (on the module) | not available |
+| USB, SWD pads | programming (UF2 drag-and-drop or picotool), serial console, debug | |
+
+**EN pull-downs and erratum RP2350-E9.** On the A2 stepping, a Bank 0 pad with its input
+enabled leaks and can latch near 2 V against a weak external pull-down. The A4 stepping fixes
+this. Confirm the stepping of the Pico 2 W we buy. If A2 is possible, use ≤ 8.2 kΩ EN
+pull-downs (0.4 mA per pin at 3.3 V), not the 100 kΩ of section 4.1. Either way the RP2350's
+pads reset isolated, with their internal pull-downs enabled (PADS_BANK0 ISO = 1, PDE = 1), so
+the drivers stay off during boot and reflash.
+
+**Power.** The module takes 1.8–5.5 V on VSYS through its own buck-boost, and Raspberry Pi
+recommends at most 300 mA from its 3V3 pin for external loads. The sensors draw a few mA. Feed
+VSYS from the logic 5 V through a Schottky, ORed with the module's own USB VBUS path. The LED rail
+stays separate, as in section 4.3, so USB alone can program the board but never powers LEDs.
+
+**Safety without a co-processor.** Section 3.5's independent safety MCU is gone. In one chip:
+
+- core 1 runs only the LED path (PWM, flicker, limits); core 0 runs Wi-Fi, web and MQTT, so a
+  network stall can't stop it;
+- the hardware watchdog resets the chip, and reset turns every LED off (pull-downs);
+- TMP117 ALERT gates the LED rail enable in hardware, independent of firmware.
+
+What's lost: a crashed core 1 or a bad firmware image takes the LED safety layer with it.
+
+**Flicker during flash writes.** Writing flash (settings, OTA) pauses the other core. A settings
+save would freeze the 1 ms flicker tick for the length of the erase. The fix keeps flicker off
+the CPU: a DMA channel paced by the PWM wrap writes compare values from a precomputed table in
+SRAM, so the waveform keeps playing through a flash write. Simpler alternative: defer saves while
+flicker is on.
+
+**Firmware port.** The colour, effect, flicker, solar and Home Assistant payload code
+(`src/core`, ≈ 1,900 lines) is portable, and its native tests carry over unchanged. Everything
+ESP-specific is in `src/net`, `src/app`, `src/hal` and `platformio.ini`:
+
+| Today (ESP32 / Arduino-ESP32) | Pico 2 W (arduino-pico) |
+|---|---|
+| `ledcAttach` / `ledcWrite` (`hal/leds.cpp`) | RP2350 PWM: 8 slices, one divider, `pwm_set_mask_enabled` |
+| `xTaskCreatePinnedToCore` (render task, MQTT worker) | `setup1()`/`loop1()` on core 1, or FreeRTOS SMP |
+| `esp_random` | `rp2040.hwrand32()` / `get_rand_32()` |
+| `Preferences` (NVS) | LittleFS file or EEPROM emulation |
+| `esp_mqtt_client` (ESP-IDF) | an Arduino MQTT client, e.g. PubSubClient (`net/mqtt_ha.cpp` is a rewrite) |
+| tzapu WiFiManager | our own setup page in AP mode (the core has no combined STA + AP mode) |
+| `ESPmDNS` | LEAmDNS |
+| `Update` + `esp_ota_ops` (HTTP OTA) | `Updater` / HTTPUpdateServer: the image is staged in LittleFS, so size the filesystem for it |
+| `espota` upload | ArduinoOTA |
+| ESPAsyncWebServer | lists RP2040/RP2350 as supported, **not yet verified on the Pico 2 W**; fallback is the synchronous WebServer |
+| `board_build.embed_txtfiles` (web page) | a generated header, or the page in LittleFS |
+| pioarduino platform | [maxgerhardt/platform-raspberrypi](https://github.com/maxgerhardt/platform-raspberrypi) |
+
+That rewrites about half of the 3,300-line firmware: all of `net/` (Wi-Fi, web, MQTT, OTA),
+settings, the render task and the LED HAL. Before committing to the hardware, a one-day spike on
+a $7 Pico 2 W should check three things: ESPAsyncWebServer, MQTT and 16-channel PWM with 1 ms
+flicker running together on two cores, and a settings save during flicker.
+
+**Room to grow.** The RP2350B (QFN-80, 48 GPIO) reaches all 12 slices, **24 PWM channels**. It
+pairs with Raspberry Pi's [RM2][rm2] radio module (the same CYW43439; 16.5 × 14.5 mm; $4; modular
+approval in the EU, UK, US and Canada; production to at least January 2036). It costs the
+module's convenience: our own flash, crystal and RP2350 layout. The firmware would be the same.
+
+**Lifecycle and cost.** $7 for the Pico 2 W; Raspberry Pi commits to production until at least
+January 2040. The brief claims modular radio certification. Before layout, check the regional
+grant conditions on Raspberry Pi's product information portal.
+
+**Assessment.** This is the simplest hardware of the four options: one module, no PCA9685, no
+co-processor, no clock sync and no UART bridge. It has the best PWM (16-bit, aligned by
+construction), and one firmware image. The costs are 70 °C, the antenna placement, a hard
+ceiling of 16 LEDs, and porting the network half of the firmware. If the controller board can
+stay cool and the board needs no more than 16 LEDs, it is the one to choose. The S3 +
+co-processor option stays the one with an independent safety MCU and room for more than 16
+channels.
 
 ## 4. LED drivers: PAM2804 buck, one per LED
 
@@ -322,13 +452,13 @@ P ≈ I²·(V<sub>o</sub>·R<sub>H</sub> + (V<sub>in</sub>−V<sub>o</sub>)·R<s
 ground pour with vias.
 
 Each channel at 667 mA, average V<sub>f</sub> ≈ 2.9 V and ~88% efficiency draws about
-**2.2 W**. That's 17.6 W (3.5 A at 5 V) for 8 channels and **~31 W (6.2 A) for the
-recommended 14**. In practice the whites run several channels well below 100% (section 6), but
+**2.2 W**. That's 17.6 W (3.5 A at 5 V) for 8 channels and **~35 W (7.0 A) for the
+recommended 16**. In practice the whites run several channels well below 100% (section 6), but
 saturated colours and the power budget have to cover all of them. Several amps at 5 V is awkward through one connector, so there are two options:
 
 - **A. 5 V adapter** (8 channels: 5 V / 4 A; more channels: 5 V / 6–8 A) on a barrel jack or
   screw terminal. Simple, but a high-current connector and cable.
-- **B. USB-C Power Delivery, 20 V** (recommended for 14 channels): a PD sink controller
+- **B. USB-C Power Delivery, 20 V** (recommended for 16 channels): a PD sink controller
   negotiates 20 V at up to 3 A (60 W) or 5 A (100 W, needs a 5 A cable), and an on-board
   synchronous buck makes the 5 V LED rail (≥ 8 A). The same USB-C port can carry the S3's USB
   data, so one cable gives power and programming. This takes more parts, but gives a smaller,
@@ -359,20 +489,23 @@ measurement.
 
 - The v1 module is a LuxeonStar SP-02, seven Rebels custom-mounted on a 40 mm round
   CoolBase. v2 needs our own aluminium MCPCB (JLCPCB makes them) with as many footprints as
-  section 6 decides: 14, in four packages (Rebel for 10, LUXEON C 2.0 × 2.0 mm for the 425 nm
-  violet and sky blue, Luminus SST-10 3.5 × 3.5 mm for the 405 nm violet, Cree XP-E2
-  3.45 × 3.45 mm for far-red). The research behind these checked that each has an electrically
-  neutral or isolated thermal pad. Every
-  LED's thermal pad must be electrically neutral or tied to ground. MultiSpectLED learned this
-  when the Luxeon IR LEDs' pads turned out to be tied to the anode.
+  section 6 decides: 16, in six package families. Rebel takes 9 of them. LUXEON C
+  (2.0 × 2.0 mm) takes the 425 nm violet and sky blue, and LUXEON C ES the 670 nm deep red.
+  The 405 nm violet is a Luminus SST-10 (3.5 × 3.5 mm), the 2700 and 4000 K whites are
+  Luminus SST-20, and the 5700 K white is a Nichia 519A. The research behind these checked
+  that each has an electrically neutral or isolated thermal pad. Every LED's thermal pad must
+  be electrically neutral or tied to ground. MultiSpectLED learned this when the Luxeon IR
+  LEDs' pads turned out to be tied to the anode.
 - More emitters make a bigger cluster. The current 39 mm 12° diffused optic is sized for 7
   Rebels. **Optics are the next design focus:** how the cluster mixes into the selenite with
   no colour fringes as the LED count grows.
 - Temperature: TMP117 on the LED board (section 3.3), with a hardware over-temperature cutoff.
-- Each LED channel needs its own anode and cathode wire: 2 per channel (28 for 14) plus 4 for the I²C
-  sensor (3.3 V, GND, SDA, SCL; ALERT optional). Use locking connectors (e.g. 2 × 20-pin,
-  1.25 mm), or put the drivers on the LED board itself and run only power and I²C. The
-  second option is cleaner for 12+ channels, but puts the drivers' heat on the LED heatsink.
+- Each LED channel needs its own anode and cathode wire: 2 per channel (32 for 16) plus 4 for
+  the I²C sensor (3.3 V, GND, SDA, SCL; ALERT optional). Use locking connectors (e.g.
+  2 × 20-pin, 1.25 mm), or put the drivers on the LED board itself and run only power, I²C and
+  the 16 EN lines. The second option is cleaner for 12+ channels, but puts the drivers' heat on
+  the LED heatsink. It also keeps the controller board cool, which the Pico 2 W option needs
+  (section 3.6).
 
 ## 6. LED selection
 
@@ -385,15 +518,24 @@ parts that fill gaps in the spectrum:
 - violets at 405 nm (Luminus SST-10-UV) and 425 nm (LUXEON C);
 - a sky blue (LUXEON C blue, 480–485 nm bin);
 - a 670 nm deep red (LUXEON C ES);
-- a far-red (Cree XP-E2, 730 nm).
+- a far-red (Cree XP-E2, 730 nm). **Now dropped** (below).
 
 There are no narrow-band LEDs at 550–575, 600–610 or 680–690 nm in any family checked. Lime
 and PC amber, both phosphor-converted, are the only fill there.
 
-A second search added two **high-CRI phosphor whites** as candidates: Luminus SST-20-WH Gen 2
-at 2700 K and 4000 K (CRI > 95, R9 > 50). It then scored every board of 13 to 16 drawn from
-the 17 candidates (`out/w13`–`w16`). Their spectra are traced from the datasheet's plot
-(`extract_raster_spd.py`). The traced curves give Ra 97/98 and R9 84/96.
+Later searches added three **high-CRI phosphor whites** as candidates:
+
+- Luminus SST-20-WH Gen 2 at 2700 K and 4000 K (CRI > 95, R9 > 50), traced from the
+  datasheet's plot (`extract_raster_spd.py`): Ra 97/98, R9 84/96;
+- Nichia NVSW519A-V1 at 5700 K (R9080), read exactly from its vector spectrum
+  (`extract_nichia_spd.py`): Ra 95, R9 99.
+
+**Far-red is dropped.** For colour it adds nothing visible: 0.5 lm, a gamut corner of
+near-invisible deep red. The fidelity-optimized whites still ran it at full duty, ~1.3 W for no
+measurable benefit. The final search therefore scored every board of 13 to 16 LEDs drawn from
+the other 17 candidates (`out/f13`–`f16`; `select8.py --exclude far_red`). Without far-red,
+the gamut ceiling falls from 93.1% to **90.6%** of visible chromaticities. The 670 nm deep red
+then holds the red corner.
 
 Each board was scored on:
 
@@ -404,30 +546,40 @@ Each board was scored on:
 - spectral smoothness: the RMS difference from blackbody or daylight, lower is smoother.
 
 The floors are absolute, so boards of different sizes compare fairly
-([tools README](../../tools/spectral/README.md#metrics)).
+([tools README](../../../tools/spectral/README.md#metrics)).
 
 ### 6.2 How many LEDs
 
-![LED count](../../tools/spectral/out/x_channel_count.png)
+![LED count](../../../tools/spectral/out/x_channel_count.png)
 
-The top row is misleading on its own: at every size *some* board reaches the full 93% gamut,
-and some other board reaches 1,100+ lm. The bottom row shows the best single board that does
-everything at once: Rf ≥ 98 at 500 lm, at least 800 lm, then the largest gamut.
+The top row is misleading on its own: at every size *some* board reaches the full gamut, and
+some other board reaches 1,100+ lm. The bottom row shows the best single board that does
+everything at once: Rf ≥ 98 at 500 lm, at least 800 lm, then the largest gamut. (This figure
+is from the first search: no whites, with far-red.)
+
+**Without far-red** (13–16 of 17, with all three whites; best board at each size):
 
 | LEDs | gamut (visible, u′v′) | brightest white | Rf, whites ≥ 800 lm | smoothness |
 |---|---|---|---|---|
 | v1 (7) | 77.7% | 503 lm | can't reach 800 lm (Rf 77 at 500 lm) | 0.54 |
+| 15 | 90.6% | 1,793 lm | 98.9 | 0.21 |
+| **16** | **90.6%** | **1,968 lm** | **99.0** | **0.19** |
+
+**Earlier searches, with far-red** (for reference):
+
+| LEDs | gamut (visible, u′v′) | brightest white | Rf, whites ≥ 800 lm | smoothness |
+|---|---|---|---|---|
 | 8 (LEDC only) | 88.0% | 837 lm | 79 | 0.34 |
 | 10 | 92.4% | 926 lm | 95 | 0.36 |
 | 12 | 93.1% | 928 lm | 95 | 0.30 |
 | 14 | 93.1% | 1,312 lm | 98 | 0.22 |
-| 15 | 93.1% | 1,312 lm | 98 | 0.22 |
-| **14, with a 4000 K white** | **93.1%** | **1,374 lm** | **98.8** | **0.18** |
-| 16, with both whites | 93.1% | 1,695 lm | 98.6 | 0.19 |
+| 14, with a 4000 K white | 93.1% | 1,374 lm | 98.8 | 0.18 |
+| 16, with both SST-20 whites | 93.1% | 1,695 lm | 98.6 | 0.19 |
 
-(Full tables: [`x_channel_count.md`](../../tools/spectral/out/x_channel_count.md) and each
-size's `out/xN/report.md`; with the whites, `out/wN/report.md` and
-[`out/whites/report.md`](../../tools/spectral/out/whites/report.md).)
+(Full tables: `out/fN/report.md` for the far-red-free search;
+[`x_channel_count.md`](../../../tools/spectral/out/x_channel_count.md), `out/xN/report.md` and
+`out/wN/report.md` for the earlier ones;
+[`out/whites/report.md`](../../../tools/spectral/out/whites/report.md) for the whites.)
 
 - **8 LEDs, the S3 alone, would already beat v1 everywhere**, but each 8-LED board must trade:
   - the widest-gamut 8-LED board (93%) makes only 265 lm of white;
@@ -435,92 +587,82 @@ size's `out/xN/report.md`; with the whites, `out/wN/report.md` and
   - the best compromise (88%, 837 lm) renders well at 500 lm but drops to Rf 79 near full
     brightness.
 - **10–12 LEDs** reach the full gamut and Rf ≈ 95 at 800 lm.
-- **13–14 LEDs** add the brightness: ~1,300 lm while holding Rf 98, and the smoothest spectra.
-- **Nothing improves past 14 among the coloured LEDs.** A white is the one 15th or 16th LED
-  that still helps: each adds ~200 lm and smoother whites. Rf is unchanged, because it is
-  already ~99. A second lime adds lumens but no smoothness. The 670 nm deep red adds
-  smoothness but no lumens.
-- **A white fits within 14:** it can replace two colours without losing gamut (section 6.3).
+- **13–14 LEDs** add brightness, ~1,300–1,500 lm while holding Rf 98, and the smoothest spectra.
+- **Past 14, only whites help.** Each white adds ~200–300 lm and smoother whites, with the same
+  gamut and Rf. With all three whites, 16 LEDs reach ~2,000 lm.
+- **16 is where every measure peaks together**, and it's the most any 16-channel option can
+  drive: the S3 + PCA9685, the co-processor, or the Pico 2 W. The original ESP32 (14) can't.
 
-That's the case for the PCA9685: it turns an 8-LED lamp that must choose between colour,
-fidelity and brightness into one that has all three.
+### 6.3 Recommended board: 16 LEDs
 
-### 6.3 Recommended board: 14 LEDs
+The current 7 LEDs minus the 660 nm deep red, plus 10: PC amber, red-orange, red, 405 and 425 nm
+violets, sky blue, the 670 nm deep red and **three high-CRI whites** (2700, 4000 and 5700 K).
+It is the *brightest* pick of the 16-of-17 search; it also ties for the widest gamut and
+fidelity ([`f16_brightest`](../../../tools/spectral/out/f16_brightest/report.md)).
 
-The current 7 LEDs, minus amber and the 660 nm deep red, plus 9: PC amber, red-orange, red,
-405 and 425 nm violets, sky blue, the 670 nm deep red, far-red and a **4000 K high-CRI
-white**. It's the widest-gamut pick of the 14-of-17 search
-([report](../../tools/spectral/out/w14/report.md), whites and spectra in
-[`w14_best_gamut`](../../tools/spectral/out/w14_best_gamut/report.md)).
+| Channel | LED | Part | lm at 700 mA (model) |
+|---|---|---|---|
+| 1 | lime | LXML-PX02-0000 | 332 |
+| 2 | white 5700 K, R9 ≥ 80 | Nichia NVSW519A-V1 (R9080) | 276 |
+| 3 | white 4000 K, CRI > 95 | SST-20-WH40-A2-B7402 | 243 |
+| 4 | white 2700 K, CRI > 95 | SST-20-WH27-A2-B4272 | 205 |
+| 5 | PC amber | LXM2-PL01-0000 | 198 |
+| 6 | green | LXML-PM01-0100 | 184 |
+| 7 | amber | LXM5-PL01 | 171 |
+| 8 | red-orange | LXM5-PH01 | 162 |
+| 9 | cyan | LXML-PE01-0070 | 137 |
+| 10 | red | LXM5-PD01 | 115 |
+| 11 | sky blue | L1C1-BLU1000000000, CAT bin 50 (480–485 nm) | 87 |
+| 12 | blue | LXML-PB01-0040 | 74 |
+| 13 | royal blue | LXML-PR02-A900 | 30 |
+| 14 | deep red 670 nm | L1C2-DRD1000000000, bin 20 (665–675 nm) | 24 |
+| 15 | violet 425 nm | L1C1-VLT1000000000 | 8 |
+| 16 | violet 405 nm | SST-10-UV-A130-G405-00 | 0.7 |
 
-| Channel | LED | Part | lm at 700 mA (model) | PWM |
-|---|---|---|---|---|
-| 1 | lime | LXML-PX02-0000 | 332 | LEDC |
-| 2 | white 4000 K, CRI > 95 | SST-20-WH40-A2-B7402 | 243 | LEDC |
-| 3 | PC amber | LXM2-PL01-0000 | 198 | LEDC |
-| 4 | green | LXML-PM01-0100 | 184 | LEDC |
-| 5 | red-orange | LXM5-PH01 | 162 | LEDC |
-| 6 | cyan | LXML-PE01-0070 | 137 | LEDC |
-| 7 | red | LXM5-PD01 | 115 | LEDC |
-| 8 | sky blue | L1C1-BLU1000000000, CAT bin 50 (480–485 nm) | 87 | LEDC |
-| 9 | blue | LXML-PB01-0040 | 74 | PCA9685 |
-| 10 | royal blue | LXML-PR02-A900 | 30 | PCA9685 |
-| 11 | deep red 670 nm | L1C2-DRD1000000000, bin 20 (665–675 nm) | 24 | PCA9685 |
-| 12 | violet 425 nm | L1C1-VLT1000000000 | 8 | PCA9685 |
-| 13 | violet 405 nm | SST-10-UV-A130-G405-00 | 0.7 | PCA9685 |
-| 14 | far-red 730 nm | XPEBFR-L1-0000-00C01 | 0.5 | PCA9685 |
-
-The brightest LEDs get LEDC's 14-bit PWM, because their smallest duty step is the most visible
-when dimming. On the dim channels, the PCA9685's 12-bit step is a negligible amount of light.
+With the S3 + PCA9685 (section 3.2), channels 1–8 go to LEDC (14-bit) and 9–16 to the PCA9685
+(12-bit). The brightest LEDs get the finer steps, since a duty step on them is the most visible
+when dimming. With the co-processor or the Pico 2 W, every channel is 16-bit, and the Pico 2 W
+has none left over.
 
 Simulated performance:
 
-- 93.1% of visible chromaticities and 99.0% of Rec.2020 (u′v′). The white and lime sit inside
-  the hull. PC amber covers the corner the 590 nm amber used to hold.
-- Fidelity whites at 2700/4000/6500 K: Rf 99–100, Ra 98–100, R9 99–100, 824–876 lm.
-- Brightest white: 1,374 lm. The white's flux is its 85 °C minimum bin, against 25 °C typical
-  for the Rebels, so this is conservative.
-- Smoothness (mean over the three CCTs): 0.18.
+- 90.6% of visible chromaticities and 99.0% of Rec.2020 (u′v′); all of sRGB and of Pointer's
+  gamut. The whites and lime sit inside the hull.
+- Fidelity whites at 2700/4000/6500 K: Rf 99–100, Ra 98–100, R9 97–99, at 1,188–1,236 lm.
+- Brightest white: 1,968 lm (worst of the three CCTs). The SST-20 whites' flux is their 85 °C
+  minimum bin, against 25 °C typical for the Rebels and the Nichia, so this is conservative.
+- Smoothness (mean over the three CCTs): 0.19, against 0.54 for v1.
 - **Bin spread:** across 20 random draws within every coloured LED's wavelength bins (5th–95th
-  percentile), gamut stays at 92.0–93.1%, brightest white at 1,330–1,402 lm and Rf at
-  97.4–98.5. The result doesn't depend on lucky bins.
+  percentile), gamut stays at 89.6–90.9%, brightest white at 1,862–1,974 lm and Rf at
+  97.6–98.8. The result doesn't depend on lucky bins.
 
-**Against the previous 14-LED board** (the current 7 plus PC amber, red-orange, red, violets,
-sky blue and far-red; [`x14_balanced`](../../tools/spectral/out/x14_balanced/report.md)):
+![Gamut, v2 against v1](../../../tools/spectral/out/design/gamut_v1_v2.png)
 
-| | previous 14 | with the white |
-|---|---|---|
-| gamut | 93.1% | 93.1% |
-| brightest white | 1,312 lm (bin spread 1,246–1,340) | 1,374 lm (1,330–1,402) |
-| Rf, whites ≥ 800 lm | 98.6 | 98.8 |
-| R9 (fidelity whites) | 97 | 99 |
-| smoothness | 0.29 | 0.18 |
+*The v2 gamut (solid) against v1 (dotted, lightened), in CIE 1976 u′v′. v2 adds the violet
+corner, the sky-blue and cyan edge, and the red-orange to deep-red edge.*
 
-The new board matches or beats the old one on every measure, with the same channel count, so
-the ESP32 option (section 3.4) is still open. It costs two more part families (LUXEON C ES and
-Luminus SST-20-WH) on the LED board.
+![White spectra, v1 and v2](../../../tools/spectral/out/design/smoothness_v1_v2.png)
 
-**More channels:** a 16-LED board with both whites (2700 and 4000 K) reaches 1,695 lm with the
-same gamut and Rf. The S3 + PCA9685 and co-processor options have room for that; the ESP32
-does not.
+*The smoothest white each board can make at ≥ 500 lm, against its reference illuminant at the
+same luminance. Shaded: the difference. The grey bands lie outside the 400–700 nm range the
+smoothness number measures. v1's whites are three to five narrow peaks. v2's follow the
+reference closely from 420 to 660 nm, apart from the 670 nm deep red's bump and the missing
+far-red tail.*
 
-**A cool white** (Nichia NVSW519A-V1, 5700 K, R9080: Ra 93 typ, R9 ≥ 80; vector spectrum,
-traced at Ra 95, R9 99) is the only cool high-CRI part found that has both a published
-spectrum and an isolated thermal pad. As the board's single white it is no better than the
-4000 K. Each CCT keeps a worst case of ~1,370 lm and Rf ≈ 99. The 5700 K is brighter at
-4000/6500 K (1,500/1,479 lm) and a little less smooth. The 4000 K stays the pick. As a 15th
-channel the 5700 K adds ~200 lm (worst case 1,574 lm; 6500 K smoothness 0.09). With all three
-whites (16 LEDs) the board reaches 1,769 lm worst case and 1,928 lm at 4000 K
-([`out/whites/report.md`](../../tools/spectral/out/whites/report.md)).
+![The 16 LEDs](../../../tools/spectral/out/design/led_spectra.png)
 
-**Caveat on far-red and violets in whites:** the Rf-optimized whites run far-red at full duty.
-It is almost invisible (0.5 lm) and Rf barely notices it. That's ~1.3 W of input power (1.9 V × 0.67 A) for no measurable
-benefit, unless we want the far-red for its own sake (see open questions). The firmware's white
-table should add a small power penalty so near-invisible channels are only used when they help.
+*Each LED's spectrum at 700 mA, on an absolute scale. Narrow-band LEDs are on top,
+phosphor-converted ones below (on a different scale). The 405 nm violet emits the most power
+of any LED but almost no lumens. The whites, lime and PC amber fill the 550–610 nm gap that no
+narrow-band LED covers.*
+
+**Fewer channels.** The best 15-LED board (widest gamut, Rf ≥ 98.5 at 800 lm, then brightest)
+drops the 2700 K white: same gamut, Rf 98.9, 1,793 lm, smoothness 0.21. It leaves the Pico 2 W
+one spare channel.
 
 ### 6.4 The current 7-LED board
 
-Findings on the v1 board ([full report](../../tools/spectral/out/current7/report.md)):
+Findings on the v1 board ([full report](../../../tools/spectral/out/current7/report.md)):
 
 - **Gamut:** the hull covers 77.6% of all visible chromaticities (u′v′), 98.9% of Rec.2020
   (u′v′), and all of sRGB and of Pointer's gamut of real surface colours. Lime lies inside the
@@ -537,11 +679,11 @@ Findings on the v1 board ([full report](../../tools/spectral/out/current7/report
   the LED models, and fidelity-optimized whites from 1500 to 10000 K, with TM-30 Rf 92–94
   throughout (simulated) and D65 at Rf 94 / Ra 96.
 
-![current gamut](../../tools/spectral/out/current7/gamut.png)
+![current gamut](../../../tools/spectral/out/current7/gamut.png)
 
 ## 7. Firmware changes
 
-- `kN = 14`; a new pin map and channel map (section 6.3); primaries from the simulator,
+- `kN = 16`; a new pin map and channel map (section 6.3); primaries from the simulator,
   later from spectrometer measurements (../micros/spectrometer).
 - S3 option: a PWM HAL with two back ends, LEDC (channels 1–8) and PCA9685 (the rest). The flicker engine
   writes PCA9685 channels once per PWM period, only when they change.
@@ -551,6 +693,9 @@ Findings on the v1 board ([full report](../../tools/spectral/out/current7/report
 - Co-processor option: an SPI PWM back end on the S3, and a new RP2040/RP2350 firmware
   (PWM, flicker synthesis, linearization, watchdog and thermal cutoff), flashed by the S3
   over SWD (section 3.5).
+- Pico 2 W option: the port in section 3.6. `src/core` and its tests stay. The LED HAL, the
+  render task (core 1), settings, Wi-Fi setup, web server, MQTT and OTA are rewritten for
+  arduino-pico. Spike first: async web + MQTT + 16-channel PWM with flicker on one Pico 2 W.
 - Remove the 35% USB cap on this board, since the LEDs can't draw from USB. Keep the per-LED
   thermal ceilings until v2 has been measured.
 - INA228 power and TMP117 temperature: a measured power budget and an over-temperature cutoff.
@@ -561,28 +706,28 @@ Findings on the v1 board ([full report](../../tools/spectral/out/current7/report
 
 ## 8. Open questions
 
-1. Confirm the 14-LED set (section 6.3). In particular: is far-red wanted for its own sake
-   (for example, near-infrared/photobiomodulation or plant experiments)? For colour alone it
-   adds nothing visible. Without far-red, the 14th channel could take a second white instead
-   (simulated in `out/whites/report.md`: +160–220 lm and smoother whites, for 3.5 points of
-   gamut, all of it near-invisible deep red). Past 14, a 5700 K white is the best 15th channel
-   (section 6.3).
-2. LED PWM: S3 + PCA9685 (3.2), the original ESP32 alone (3.4), or S3 + RP2040/RP2350
-   co-processor (3.5)? The co-processor is the strongest if we accept a second firmware.
-   With the whites simulated, 14 channels hold the recommended board. The ESP32 option stays
-   viable, but has no room for the second white (16 LEDs, ~1,700 lm).
+1. Confirm the 16-LED set (section 6.3). **Far-red is dropped** (decided 2026-12-15; the trade study is in [light-quality.md](../light-quality.md#22-why-no-far-red-decided-2026-12-15)): it adds
+   nothing visible, and the gamut it held was 2.5 points of near-invisible deep red. Should we
+   give up a channel for a spare? 15 LEDs (no 2700 K white) keeps the gamut and Rf at 1,793 lm.
+2. MCU and LED PWM: S3 + PCA9685 (3.2), the original ESP32 alone (3.4), S3 + RP2040/RP2350
+   co-processor (3.5), or a Pico 2 W alone (3.6)? The Pico 2 W is the simplest hardware if
+   the controller can stay under 70 °C with its antenna clear, and the board has ≤ 16 LEDs.
+   The co-processor is the strongest if we accept a second firmware. The ESP32 alone can't
+   drive the recommended 16.
 3. Power input: 5 V adapter or USB-C PD 20 V with an on-board 5 V buck (section 4.3)?
 4. Drivers on the controller board or on the LED board (section 5)?
 5. Drive current: 667 mA (same as v1) or 700 mA? The AlInGaP colours (amber, red) are rated
    700 mA DC, so 667 mA leaves a little margin.
 6. Measure the v1 LEDs, and samples of the new ones, with the spectrometer before ordering
-   the MCPCB. The simulator takes measured spectra (`from_measured_csv`). The 14-LED result
-   is robust to bin spread, but the new parts' spectra are still datasheet models (far-red's
-   FWHM is a guess).
+   the MCPCB. The simulator takes measured spectra (`from_measured_csv`). The 16-LED result
+   is robust to bin spread, but the new parts' spectra are still datasheet models.
 7. The 405 nm violet's forward-voltage headroom at 667 mA (section 4.2).
 
 [wroom]: https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf
 [pca]: https://www.nxp.com/docs/en/data-sheet/PCA9685.pdf
 [ledc32]: https://docs.espressif.com/projects/esp-idf/en/v5.2.4/esp32/api-reference/peripherals/ledc.html
 [pam]: https://www.diodes.com/assets/Datasheets/PAM2804.pdf
+[p2w]: https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf
+[rp2350]: https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf
+[rm2]: https://datasheets.raspberrypi.com/rm2/rm2-datasheet.pdf
 [ds68]: https://luxeonstar.com/wp-content/uploads/documentation/ds68.pdf

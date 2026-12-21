@@ -1,22 +1,21 @@
 #include "engine.h"
 
-#include <esp_random.h>
 #include <sys/time.h>
 
 #include <cmath>
 
-#include "board_pins.h"
 #include "flicker.h"
 #include "leds.h"
+#include "platform.h"
 
 namespace engine {
 
 namespace {
 
-SemaphoreHandle_t mtx = nullptr;
+plat::Mutex mtx;
 struct Lock {
-  Lock() { xSemaphoreTake(mtx, portMAX_DELAY); }
-  ~Lock() { xSemaphoreGive(mtx); }
+  Lock() { mtx.lock(); }
+  ~Lock() { mtx.unlock(); }
 };
 
 // ---- shared state (guarded by mtx)
@@ -84,7 +83,7 @@ color::Chan renderFrame() {
   if (restart || !effect || s.effect != effectId) {
     effectId = s.effect;
     effect = fx::create(effectId);
-    effect->start(esp_random());
+    effect->start(plat::random32());
     effectT = 0;
   }
   effectT += dt;
@@ -136,7 +135,7 @@ color::Chan renderFrame() {
   }
   if (millis() - lastTempMs >= 2000) {
     lastTempMs = millis();
-    tempMv = analogReadMilliVolts(pins::kTempSense);
+    tempMv = plat::boardTempMv();
   }
 
   flick.set(s.flicker, s.flickerHz, s.flickerAmp / 100.0f);
@@ -165,21 +164,21 @@ void writeLeds(const color::Chan& logical, float gain) {
   leds::write(board);
 }
 
-// The task ticks every 1 ms (one FreeRTOS tick; the PWM period is 2 ms). Every 10th tick it
+// The loop ticks every 1 ms on core 1 (the PWM period is 2 ms). Every 10th tick it
 // renders a frame (effect, brightness, fade, limits: 100 fps as before); every tick it applies
 // the flicker gain to that frame, so a 40 Hz sinusoid gets a fresh duty every PWM period instead
 // of 2.5 samples per cycle. Without flicker the in-between ticks write nothing.
-void renderTask(void*) {
+void renderLoop() {
   constexpr int kTicksPerFrame = 10;
-  TickType_t wake = xTaskGetTickCount();
+  plat::Periodic ticker(1000);
   lastUs = micros();
   fpsMs = millis();
-  tempMv = analogReadMilliVolts(pins::kTempSense);
+  tempMv = plat::boardTempMv();
   uint32_t tickUs = lastUs;
   int tick = 0;
   color::Chan out{};  // the current frame (after limits), before flicker
   for (;;) {
-    vTaskDelayUntil(&wake, 1);
+    ticker.wait();
     const uint32_t tickNowUs = micros();
     const float tickDt = (tickNowUs - tickUs) * 1e-6f;
     tickUs = tickNowUs;
@@ -210,11 +209,11 @@ double nowUtc() {
 }
 
 void begin(const LightState& s, const Config& c) {
-  mtx = xSemaphoreCreateMutex();
+  mtx.init();
   st = s;
   cfg = c;
   fadeReq = 1.5f;  // gentle power-on
-  xTaskCreatePinnedToCore(renderTask, "render", 6144, nullptr, 3, nullptr, 1);
+  plat::startRender(renderLoop);
 }
 
 LightState light() {

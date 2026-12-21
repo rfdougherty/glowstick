@@ -1,15 +1,23 @@
 // Glowstick: a 7-channel LED art lamp. setup() once, loop() forever. The LEDs are driven by the
-// engine's render task (src/app/engine.cpp); loop() runs networking, saving and the console.
+// engine's render loop on core 1 (src/app/engine.cpp); loop() runs networking, saving and the
+// console. GLOW_HAS_NET=0 builds without Wi-Fi, web and MQTT (the Pico 2 W port so far).
 #include <Arduino.h>
+
+#ifndef GLOW_HAS_NET
+#define GLOW_HAS_NET 1
+#endif
 
 #include "board_pins.h"
 #include "engine.h"
 #include "leds.h"
+#include "platform.h"
+#if GLOW_HAS_NET
 #include "mqtt_ha.h"
+#include "wifi_net.h"
+#endif
 #include "settings.h"
 #include "solar.h"
 #include "version.h"
-#include "wifi_net.h"
 
 namespace {
 
@@ -98,23 +106,34 @@ void console() {
     c.on = line == "on";
     engine::apply(c);
   } else if (line == "state" || line == "s") {
+  } else if (line == "info") {
+    Serial.printf("%s; PWM %lu Hz, %lu steps; uptime %lu s\n", plat::info().c_str(), (unsigned long)leds::pwmFreq(),
+                  (unsigned long)leds::pwmMax(), (unsigned long)(millis() / 1000));
+    return;
+#if GLOW_HAS_NET
   } else if (line == "mqtt") {
     Serial.printf("MQTT %s (%s)\n", mqtt_ha::status().c_str(), mqtt_ha::nodeId().c_str());
   } else if (line == "net") {
     Serial.printf("Wi-Fi %s ssid=%s ip=%s rssi=%d portal=%d\n", net::connected() ? "up" : "down", net::ssid().c_str(),
                   net::ip().c_str(), net::rssi(), net::portalActive());
+#endif
   } else if (line == "reboot") {
     leds::off();
-    ESP.restart();
+    plat::restart();
   } else if (line.length()) {
     Serial.println(
         "commands: state | on | off | bri <0-255> | k <kelvin> | hs <hue> <sat> | fx <effect> | speed <0-100> |"
-        " int <0-100> | flicker <hz> [amp%] | flicker off | solo <led> [pct] | lapse <x> [sunrise|sunset|noon] | mqtt | net | reboot");
+        " int <0-100> | flicker <hz> [amp%] | flicker off | solo <led> [pct] | lapse <x> [sunrise|sunset|noon] |"
+        " info |"
+#if GLOW_HAS_NET
+        " mqtt | net |"
+#endif
+        " reboot");
     return;
   } else {
     return;
   }
-  delay(30);  // let the render task pick it up
+  delay(30);  // let the render loop pick it up
   printState();
 }
 
@@ -126,16 +145,23 @@ void setup() {
   delay(50);
   Serial.printf("\n[glowstick] v%s (%s, max duty %.0f%%) built %s\n", GLOW_FW_VERSION, GLOW_VARIANT,
                 leds::kMaxDuty * 100, GLOW_FW_BUILT);
+#if GLOW_HAS_NET
   configTzTime("UTC0", "pool.ntp.org", "time.nist.gov");  // the sun needs UTC only
+#endif
   color::prepare();  // before any task mixes colours
   engine::begin(settings::loadLight(), settings::loadConfig());
+#if GLOW_HAS_NET
   net::begin();
   mqtt_ha::begin();
+#endif
+  Serial.printf("[glowstick] %s\n", plat::info().c_str());
 }
 
 void loop() {
   static uint32_t savedRev = engine::revision(), changedAt = 0, lastRev = savedRev;
+#if GLOW_HAS_NET
   net::loop();
+#endif
   console();
   // Save the light state once it has been still for 5 s (flash wear).
   const uint32_t rev = engine::revision();

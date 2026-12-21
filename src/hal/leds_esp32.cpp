@@ -1,3 +1,4 @@
+#if defined(ESP32)
 #include "leds.h"
 
 #include <Arduino.h>
@@ -59,3 +60,4 @@ uint32_t pwmMax() { return maxCount; }
 uint32_t pwmFreq() { return kFreq; }
 
 }  // namespace leds
+#endif

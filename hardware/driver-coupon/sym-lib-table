@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "glowstick")(type "KiCad")(uri "${KIPRJMOD}/glowstick.kicad_sym")(options "")(descr "Glowstick v2 parts"))
+)

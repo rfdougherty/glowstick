@@ -5,10 +5,29 @@
 #include <cmath>
 
 #include "flicker.h"
+#include "platform.h"
 
 namespace {
 
 float finiteOr(float v, float dflt, float lo, float hi) { return std::isfinite(v) ? constrain(v, lo, hi) : dflt; }
+
+plat::Mutex mtx;
+struct Lock {
+  Lock() { mtx.lock(); }
+  ~Lock() { mtx.unlock(); }
+};
+struct {
+  engine::Config cfg;
+  MqttConfig mqtt;
+  String admin;
+  WifiCreds wifi;
+  bool cfgDirty = false, mqttDirty = false, adminDirty = false, wifiDirty = false;
+} cache;
+volatile bool busy = false;
+struct Busy {
+  Busy() { busy = true; }
+  ~Busy() { busy = false; }
+};
 
 }  // namespace
 
@@ -41,6 +60,7 @@ engine::LightState loadLight() {
 }
 
 void saveLight(const engine::LightState& s) {
+  Busy b;
   Preferences p;
   p.begin("light", false);
   p.putBool("on", s.on);
@@ -58,7 +78,7 @@ void saveLight(const engine::LightState& s) {
   p.end();
 }
 
-engine::Config loadConfig() {
+engine::Config readConfig() {
   engine::Config c;
   Preferences p;
   p.begin("cfg", false);
@@ -71,7 +91,7 @@ engine::Config loadConfig() {
   return c;
 }
 
-void saveConfig(const engine::Config& c) {
+void writeConfig(const engine::Config& c) {
   Preferences p;
   p.begin("cfg", false);
   p.putFloat("lat", c.lat);
@@ -82,7 +102,7 @@ void saveConfig(const engine::Config& c) {
   p.end();
 }
 
-MqttConfig loadMqtt() {
+MqttConfig readMqtt() {
   MqttConfig m;
   Preferences p;
   p.begin("mqtt", false);
@@ -96,7 +116,7 @@ MqttConfig loadMqtt() {
   return m;
 }
 
-void saveMqtt(const MqttConfig& m) {
+void writeMqtt(const MqttConfig& m) {
   Preferences p;
   p.begin("mqtt", false);
   p.putBool("en", m.enabled);
@@ -107,7 +127,7 @@ void saveMqtt(const MqttConfig& m) {
   p.end();
 }
 
-String loadAdminPass() {
+String readAdminPass() {
   Preferences p;
   p.begin("web", false);
   String s = p.isKey("pass") ? p.getString("pass", "") : String("");
@@ -115,11 +135,97 @@ String loadAdminPass() {
   return s;
 }
 
-void saveAdminPass(const String& s) {
+void writeAdminPass(const String& s) {
   Preferences p;
   p.begin("web", false);
   p.putString("pass", s);
   p.end();
 }
+
+WifiCreds readWifi() {
+  WifiCreds w;
+  Preferences p;
+  p.begin("wifi", true);
+  w.ssid = p.getString("ssid", "");
+  w.pass = p.getString("pass", "");
+  p.end();
+  return w;
+}
+
+void writeWifi(const WifiCreds& w) {
+  Preferences p;
+  p.begin("wifi", false);
+  p.putString("ssid", w.ssid);
+  p.putString("pass", w.pass);
+  p.end();
+}
+
+void begin() {
+  mtx.init();
+  cache.cfg = readConfig();
+  cache.mqtt = readMqtt();
+  cache.admin = readAdminPass();
+  cache.wifi = readWifi();
+}
+
+engine::Config loadConfig() {
+  Lock l;
+  return cache.cfg;
+}
+void saveConfig(const engine::Config& c) {
+  Lock l;
+  cache.cfg = c;
+  cache.cfgDirty = true;
+}
+MqttConfig loadMqtt() {
+  Lock l;
+  return cache.mqtt;
+}
+void saveMqtt(const MqttConfig& m) {
+  Lock l;
+  cache.mqtt = m;
+  cache.mqttDirty = true;
+}
+String loadAdminPass() {
+  Lock l;
+  return cache.admin;
+}
+void saveAdminPass(const String& s) {
+  Lock l;
+  cache.admin = s;
+  cache.adminDirty = true;
+}
+WifiCreds loadWifi() {
+  Lock l;
+  return cache.wifi;
+}
+void saveWifi(const WifiCreds& w) {
+  Lock l;
+  cache.wifi = w;
+  cache.wifiDirty = true;
+}
+
+bool flush() {
+  engine::Config c;
+  MqttConfig m;
+  String a;
+  WifiCreds w;
+  bool dc, dm, da, dw;
+  {
+    Lock l;
+    c = cache.cfg, m = cache.mqtt, a = cache.admin, w = cache.wifi;
+    dc = cache.cfgDirty, dm = cache.mqttDirty, da = cache.adminDirty, dw = cache.wifiDirty;
+    cache.cfgDirty = cache.mqttDirty = cache.adminDirty = cache.wifiDirty = false;
+  }
+  if (!(dc || dm || da || dw)) return false;
+  Busy b;
+  if (dc) writeConfig(c);
+  if (dm) writeMqtt(m);
+  if (da) writeAdminPass(a);
+  if (dw) writeWifi(w);
+  return true;
+}
+
+bool flashBusy() { return busy; }
 
 }  // namespace settings

@@ -13,6 +13,7 @@
 #include "platform.h"
 #if GLOW_HAS_NET
 #include "mqtt_ha.h"
+#include "web.h"
 #include "wifi_net.h"
 #endif
 #include "settings.h"
@@ -113,6 +114,20 @@ void console() {
 #if GLOW_HAS_NET
   } else if (line == "mqtt") {
     Serial.printf("MQTT %s (%s)\n", mqtt_ha::status().c_str(), mqtt_ha::nodeId().c_str());
+#if defined(ARDUINO_ARCH_RP2040)
+  } else if (line.startsWith("wifi ")) {  // wifi <ssid> [password] (no spaces in the SSID)
+    const String rest = line.substring(5);
+    const int sp = rest.indexOf(' ');
+    WifiCreds w;
+    w.ssid = sp > 0 ? rest.substring(0, sp) : rest;
+    w.pass = sp > 0 ? rest.substring(sp + 1) : String();
+    settings::saveWifi(w);
+    settings::flush();
+    Serial.printf("saved Wi-Fi '%s', rebooting\n", w.ssid.c_str());
+    delay(100);
+    leds::off();
+    plat::restart();
+#endif
   } else if (line == "net") {
     Serial.printf("Wi-Fi %s ssid=%s ip=%s rssi=%d portal=%d\n", net::connected() ? "up" : "down", net::ssid().c_str(),
                   net::ip().c_str(), net::rssi(), net::portalActive());
@@ -127,6 +142,9 @@ void console() {
         " info |"
 #if GLOW_HAS_NET
         " mqtt | net |"
+#endif
+#if defined(ARDUINO_ARCH_RP2040)
+        " wifi <ssid> [pass] |"
 #endif
         " reboot");
     return;
@@ -145,10 +163,11 @@ void setup() {
   delay(50);
   Serial.printf("\n[glowstick] v%s (%s, max duty %.0f%%) built %s\n", GLOW_FW_VERSION, GLOW_VARIANT,
                 leds::kMaxDuty * 100, GLOW_FW_BUILT);
-#if GLOW_HAS_NET
-  configTzTime("UTC0", "pool.ntp.org", "time.nist.gov");  // the sun needs UTC only
+#if GLOW_HAS_NET && defined(ESP32)
+  configTzTime("UTC0", "pool.ntp.org", "time.nist.gov");  // the sun needs UTC only (Pico: NTP in net)
 #endif
   color::prepare();  // before any task mixes colours
+  settings::begin();
   engine::begin(settings::loadLight(), settings::loadConfig());
 #if GLOW_HAS_NET
   net::begin();
@@ -161,15 +180,20 @@ void loop() {
   static uint32_t savedRev = engine::revision(), changedAt = 0, lastRev = savedRev;
 #if GLOW_HAS_NET
   net::loop();
+  mqtt_ha::loop();
+  const bool flashFree = !web::uploading();  // the Pico stages an upload in the same filesystem
+#else
+  const bool flashFree = true;
 #endif
   console();
+  if (flashFree) settings::flush();  // changes made by the web API
   // Save the light state once it has been still for 5 s (flash wear).
   const uint32_t rev = engine::revision();
   if (rev != lastRev) {
     lastRev = rev;
     changedAt = millis();
   }
-  if (rev != savedRev && millis() - changedAt > 5000) {
+  if (flashFree && rev != savedRev && millis() - changedAt > 5000) {
     settings::saveLight(engine::light());
     savedRev = rev;
   }

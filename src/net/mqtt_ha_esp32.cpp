@@ -1,3 +1,4 @@
+#if defined(ESP32)
 #include "mqtt_ha.h"
 
 #include <WiFi.h>
@@ -222,9 +223,11 @@ void begin() {
   xTaskCreatePinnedToCore(worker, "mqtt_ha", 6144, nullptr, 2, nullptr, 0);
 }
 
+void loop() {}  // the worker task does it all
 void reconfigure() { reconfigReq = true; }
 bool connected() { return isConnected; }
 String status() { return statusText; }
 String nodeId() { return ids.node.c_str(); }
 
 }  // namespace mqtt_ha
+#endif

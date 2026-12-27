@@ -1,4 +1,5 @@
 #if defined(ESP32)
+#include <esp_ota_ops.h>
 #include <esp_random.h>
 
 #include "board_pins.h"
@@ -19,6 +20,8 @@ String info() {
 }
 
 uint32_t boardTempMv() { return analogReadMilliVolts(pins::kTempSense); }
+uint32_t freeHeap() { return ESP.getFreeHeap(); }
+const char* firmwareSlot() { return esp_ota_get_running_partition()->label; }
 
 static_assert(sizeof(SemaphoreHandle_t) <= 32, "Mutex storage");
 void Mutex::init() { *reinterpret_cast<SemaphoreHandle_t*>(storage_) = xSemaphoreCreateMutex(); }

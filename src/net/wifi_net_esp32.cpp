@@ -1,3 +1,4 @@
+#if defined(ESP32)
 #include "wifi_net.h"
 
 #include <ArduinoOTA.h>
@@ -25,10 +26,10 @@ void startPortal() {
 
 void startServices() {
   servicesUp = true;
-  MDNS.begin(net::kHostname);
+  MDNS.begin(net::hostname());
   MDNS.addService("http", "tcp", 80);
 
-  ArduinoOTA.setHostname(net::kHostname);
+  ArduinoOTA.setHostname(net::hostname());
   ArduinoOTA.setMdnsEnabled(false);  // we already run mDNS
   const String adminPass = settings::loadAdminPass();
   if (adminPass.length()) ArduinoOTA.setPassword(adminPass.c_str());
@@ -41,7 +42,7 @@ void startServices() {
   ArduinoOTA.begin();
 
   web::begin();
-  Serial.printf("[net] connected: http://%s.local  (%s)\n", net::kHostname, WiFi.localIP().toString().c_str());
+  Serial.printf("[net] connected: http://%s.local  (%s)\n", net::hostname(), WiFi.localIP().toString().c_str());
 }
 }  // namespace
 
@@ -49,7 +50,7 @@ namespace net {
 
 void begin() {
   WiFi.mode(WIFI_STA);
-  WiFi.setHostname(kHostname);
+  WiFi.setHostname(hostname());
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
   wm.setConfigPortalBlocking(false);  // the lamp keeps running while the portal is up
@@ -86,6 +87,7 @@ String ip() { return WiFi.localIP().toString(); }
 String ssid() { return WiFi.SSID(); }
 int rssi() { return WiFi.RSSI(); }
 
+const char* hostname() { return kHostname; }
 void resetWifi() {
   leds::off();
   wm.resetSettings();
@@ -94,3 +96,4 @@ void resetWifi() {
 }
 
 }  // namespace net
+#endif

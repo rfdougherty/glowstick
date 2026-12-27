@@ -1,6 +1,6 @@
 #if defined(ARDUINO_ARCH_RP2040)
 #include <hardware/clocks.h>
-#include <pico/mutex.h>
+#include <pico/critical_section.h>
 #include <pico/platform.h>
 #include <pico/time.h>
 
@@ -31,11 +31,13 @@ String info() {
 
 // No thermistor on the v2 board: temperature comes from the TMP117 on I2C (not ported yet).
 uint32_t boardTempMv() { return 0; }
+uint32_t freeHeap() { return rp2040.getFreeHeap(); }
+const char* firmwareSlot() { return "pico"; }
 
-static_assert(sizeof(mutex_t) <= 32, "Mutex storage");
-void Mutex::init() { mutex_init(reinterpret_cast<mutex_t*>(storage_)); }
-void Mutex::lock() { mutex_enter_blocking(reinterpret_cast<mutex_t*>(storage_)); }
-void Mutex::unlock() { mutex_exit(reinterpret_cast<mutex_t*>(storage_)); }
+static_assert(sizeof(critical_section_t) <= 32, "Mutex storage");
+void Mutex::init() { critical_section_init(reinterpret_cast<critical_section_t*>(storage_)); }
+void Mutex::lock() { critical_section_enter_blocking(reinterpret_cast<critical_section_t*>(storage_)); }
+void Mutex::unlock() { critical_section_exit(reinterpret_cast<critical_section_t*>(storage_)); }
 
 void (*volatile renderFn)() = nullptr;  // set by startRender, run by loop1
 

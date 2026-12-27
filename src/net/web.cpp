@@ -3,8 +3,13 @@
 #include <ArduinoJson.h>
 #include <AsyncJson.h>
 #include <ESPAsyncWebServer.h>
+#if defined(ESP32)
 #include <Update.h>
-#include <esp_ota_ops.h>
+#else
+#include <Updater.h>
+
+#include "index_html.h"  // generated from data/index.html by tools/embed_html.py
+#endif
 
 #include <cmath>
 
@@ -12,13 +17,16 @@
 #include "flicker.h"
 #include "leds.h"
 #include "mqtt_ha.h"
+#include "platform.h"
 #include "settings.h"
 #include "solar.h"
 #include "version.h"
 #include "wifi_net.h"
 
+#if defined(ESP32)
 // data/index.html is compiled into the firmware (board_build.embed_txtfiles in platformio.ini)
 extern const char index_html_start[] asm("_binary_data_index_html_start");
+#endif
 
 namespace {
 
@@ -27,7 +35,8 @@ String adminPass;
 constexpr const char* kRealm = "Glowstick";
 volatile bool restartPending = false;
 volatile uint32_t restartAt = 0;
-volatile uint32_t lastUploadMs = 0;
+volatile uint32_t lastUploadMs = 0;  // non-zero while an upload is arriving
+volatile bool uploadOk = false;
 
 void requestRestart() {
   restartAt = millis() + 500;
@@ -111,12 +120,12 @@ void configJson(JsonDocument& d) {
   d["notes"] = GLOW_FW_NOTES;
   d["built"] = GLOW_FW_BUILT;
   d["max_duty"] = leds::kMaxDuty;
-  d["partition"] = esp_ota_get_running_partition()->label;
+  d["partition"] = plat::firmwareSlot();
   d["ip"] = net::ip();
   d["ssid"] = net::ssid();
   d["rssi"] = net::rssi();
   d["uptime_s"] = (uint32_t)(millis() / 1000);
-  d["heap_free"] = ESP.getFreeHeap();
+  d["heap_free"] = plat::freeHeap();
   d["mqtt"] = mqtt_ha::status();
   d["admin_pass_set"] = adminPass.length() > 0;
 }
@@ -174,7 +183,8 @@ void loop() {
   }
   if (restartPending && (int32_t)(millis() - restartAt) >= 0) {
     leds::off();
-    ESP.restart();
+    settings::flush();  // e.g. forgotten Wi-Fi credentials
+    plat::restart();
   }
 }
 
@@ -349,14 +359,20 @@ void begin() {
   server.on("/api/wifi/reset", HTTP_POST, [](AsyncWebServerRequest* req) {
     req->send(200, "application/json", "{\"ok\":true}");
     net::resetWifi();
+    requestRestart();
   });
 
   // Firmware upload: curl -F "firmware=@.pio/build/lamp/firmware.bin" http://glowstick.local/update
   server.on(
       "/update", HTTP_POST,
       [](AsyncWebServerRequest* req) {
-        const bool ok = Update.isFinished() && !Update.hasError();
+        const bool ok = uploadOk;
+        uploadOk = false;
+#if defined(ESP32)
         String msg = ok ? "OK, rebooting\n" : String("Update failed (") + Update.errorString() + ")\n";
+#else
+        String msg = ok ? "OK, rebooting\n" : String("Update failed (error ") + Update.getError() + ")\n";
+#endif
         req->send(ok ? 200 : 500, "text/plain", msg);
         if (ok) requestRestart();
       },
@@ -364,11 +380,22 @@ void begin() {
         if (adminPass.length() && !req->authenticate("admin", adminPass.c_str(), kRealm)) return;
         if (index == 0) {
           Serial.println("[ota] HTTP upload started");
+#if defined(ESP32)
           if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(Serial);
+#else
+          // The Pico stages the image in LittleFS: don't start while the main loop writes settings.
+          // The multipart body is a little larger than the image; end(true) accepts the shortfall.
+          if (settings::flashBusy()) Serial.println("[ota] settings write in progress: retry");
+          else if (!Update.begin(req->contentLength())) Update.printError(Serial);
+#endif
           req->onDisconnect([]() {
             if (Update.isRunning() && !Update.isFinished()) {
               Serial.println("[ota] client disconnected mid-upload: aborting");
+#if defined(ESP32)
               Update.abort();
+#else
+              Update.end(false);  // discards a short image
+#endif
               lastUploadMs = 0;
             }
           });
@@ -377,12 +404,52 @@ void begin() {
         if (Update.isRunning() && !Update.hasError() && Update.write(data, len) != len) Update.printError(Serial);
         if (final) {
           lastUploadMs = 0;
-          if (Update.isRunning() && Update.end(true)) Serial.printf("[ota] HTTP upload done: %u bytes\n", (unsigned)(index + len));
+          uploadOk = Update.isRunning() && !Update.hasError() && Update.end(true);
+          if (uploadOk) Serial.printf("[ota] HTTP upload done: %u bytes\n", (unsigned)(index + len));
           else Update.printError(Serial);
         }
       });
 
   server.onNotFound([](AsyncWebServerRequest* req) { req->send(404, "text/plain", "Not found"); });
+  server.begin();
+}
+
+bool uploading() { return lastUploadMs != 0; }
+
+// Setup portal (Pico, access-point mode): pick a network, save, reboot.
+void beginSetup() {
+  static const char kSetupPage[] = R"glowhtml(<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><title>Glowstick setup</title>
+<style>body{font:16px system-ui;margin:2em auto;max-width:26em;padding:0 1em}input,select,button{font:inherit;width:100%;margin:.3em 0 1em;padding:.4em;box-sizing:border-box}</style></head>
+<body><h2>Glowstick Wi-Fi</h2><form id=f><label>Network<select id=s></select><input id=o placeholder="or type a name"></label>
+<label>Password<input id=p type=password></label><button>Save and connect</button></form><p id=m></p>
+<script>
+fetch('/api/wifi/scan').then(r=>r.json()).then(l=>{for(const n of l){const o=document.createElement('option');o.textContent=n;s.append(o)}});
+f.onsubmit=async e=>{e.preventDefault();const ssid=o.value||s.value;
+const r=await(await fetch('/api/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid,pass:p.value})})).json();
+m.textContent='Saved. The lamp reboots and joins '+ssid+'; then open http://'+r.host+'.local';};
+</script></body></html>)glowhtml";
+  server.on("/", HTTP_GET, [](AsyncWebServerRequest* req) { req->send(200, "text/html", kSetupPage); });
+  server.on("/api/wifi/scan", HTTP_GET, [](AsyncWebServerRequest* req) {
+    JsonDocument d;
+    JsonArray a = d.to<JsonArray>();
+    for (const String& s : net::scannedNetworks()) a.add(s);
+    sendJson(req, d);
+  });
+  addJsonPost("/api/wifi", [](AsyncWebServerRequest* req, JsonVariant& b) {
+    if (!b["ssid"].is<const char*>() || !strlen(b["ssid"].as<const char*>())) return sendError(req, 400, "need ssid");
+    WifiCreds w;
+    w.ssid = b["ssid"].as<const char*>();
+    w.pass = b["pass"] | "";
+    settings::saveWifi(w);
+    JsonDocument d;
+    d["ok"] = true;
+    d["host"] = net::hostname();
+    sendJson(req, d);
+    Serial.printf("[net] saved Wi-Fi '%s', rebooting\n", w.ssid.c_str());
+    requestRestart();
+  });
+  // Phones probe these to detect a captive portal; send them to the setup page.
+  server.onNotFound([](AsyncWebServerRequest* req) { req->redirect("http://192.168.4.1/"); });
   server.begin();
 }
 

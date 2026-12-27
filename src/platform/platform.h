@@ -17,7 +17,12 @@ String info();
 // Millivolts on the board temperature sense input, or 0 if the board has none.
 uint32_t boardTempMv();
 
-// Mutex usable from both cores. init() before first use.
+uint32_t freeHeap();
+const char* firmwareSlot();  // ESP32: the running OTA partition; Pico: "pico" (single image)
+
+// Lock usable from both cores. init() before first use. Hold it briefly (copying state): on the
+// RP2350 it is a critical section (interrupts off on this core plus a hardware spinlock), because
+// the network stack runs in an interrupt on core 0 and a sleeping mutex would deadlock it there.
 class Mutex {
  public:
   void init();
